@@ -164,7 +164,8 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 - [x] Requires being logged in to that character, in the house's ward (otherwise the button is hidden)
 
 1. [x] Path towards each unregistered garden patch using vNavmesh
-   - [x] Restrict pathing to stay within the estate plot's boundaries (if possible) *(tries 8 spots around the patch and takes the first path that doesn't leave the plot once on it; otherwise uses the first path found)*
+   - [x] Restrict pathing to stay within the estate plot's boundaries (if possible) *(8 standing spots around the patch, snapped to walkable floor; takes the shortest path that stays on the plot, otherwise the shortest one)*
+   - [x] Don't path back and forth through the estate's fence *(walks to ONE chosen spot and only counts as arrived there, not just "near the patch", which can be outside the fence; re-tries keep that spot; walking closer stays on the side the character is on)*
 2. [x] Interact with each bed on the garden patch to fully assign plants (empty beds are recorded as empty)
    - [x] On the first bed of each patch, let the game show the crop menu so the patch number ("8th Bed, 3rd Patch") is read and the patch registered *(waits up to 5 s before closing it)*
    - [x] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(walks to 2 → 1.2 → 0.6 yalms from the bed, then aborts with a HOW TO FIX line)*

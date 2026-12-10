@@ -56,6 +56,16 @@ internal static class NavmeshIpc
         => (moveTo ??= Plugin.PluginInterface.GetIpcSubscriber<List<Vector3>, bool, object>(Prefix + "Path.MoveTo"))
             .InvokeAction(waypoints, false);
 
+    private static ICallGateSubscriber<Vector3, float, float, Vector3?>? nearestReachable;
+
+    /// <summary>
+    /// The closest point to p that the character can actually walk to (searching halfXZ sideways and
+    /// halfY up/down), or null if there's none. A point inside furniture or a fence snaps to its edge.
+    /// </summary>
+    public static Vector3? NearestReachable(Vector3 p, float halfXZ, float halfY)
+        => (nearestReachable ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>(Prefix + "Query.Mesh.NearestPointReachable"))
+            .InvokeFunc(p, halfXZ, halfY);
+
     /// <summary>Stops walking.</summary>
     public static void Stop()
         => (stop ??= Plugin.PluginInterface.GetIpcSubscriber<object>(Prefix + "Path.Stop")).InvokeAction();

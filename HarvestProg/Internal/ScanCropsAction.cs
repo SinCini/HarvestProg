@@ -26,7 +26,9 @@ internal static unsafe class ScanCropsAction
 {
     private const int   MaxPasses     = 2;
     private const float CloseEnough   = 3.5f; // flat yalms from the patch centre that count as "next to it"
-    private const float WalkToRange   = 2.5f; // how close vNavmesh is asked to get
+    private const float WalkToRange   = 2.5f; // radius of the circle of standing spots around the patch centre
+    private const float SpotSnapRange = 1.5f; // how far a standing spot may be moved to reach walkable floor
+    private const float AtSpotRange   = 1.0f; // flat yalms from the chosen spot that count as "arrived"
     private const int   MaxWalkTries  = 3;
     private const int   MaxInteractTries = 3;
 
@@ -106,21 +108,27 @@ internal static unsafe class ScanCropsAction
     private enum WalkState { Plan, Pathfinding, Walking }
 
     // Walking to a patch, keeping to the estate's own plot where possible:
-    //   Plan:        pick spots all around the patch (nearest to the player first),
-    //   Pathfinding: ask vNavmesh for a path to each spot in turn, without moving yet,
-    //                and take the first path that stays on the plot once it has entered it,
-    //   Walking:     walk that path (or, if no path stays on the plot, the first one found).
+    //   Plan:        pick standing spots all around the patch, snapped to where the character can really stand
+    //                (vNavmesh's nearest reachable point; spots inside the patch or a fence are dropped),
+    //   Pathfinding: ask vNavmesh for a path to every spot, without moving yet, and choose the shortest one that
+    //                stays on the plot once it has entered it and really ends at its spot,
+    //   Walking:     walk to that ONE spot. Arrival means "at that spot", not just "near the patch":
+    //                near the patch can also be the other side of the estate's fence.
+    // The chosen spot is kept for re-tries, so the character can't flip between sides of the fence.
     private static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
     {
         var plotIndex = house.Plot - 1;
 
         DateTime? started = null;
         var       state   = WalkState.Plan;
-        var       tries   = 0;
-        var       spots   = new List<Vector3>();
-        var       spotIndex = 0;
-        Task<List<Vector3>>? pending  = null;
-        List<Vector3>?       fallback = null;
+        var       plans   = 0;
+        var       walks   = 0;
+
+        var spots     = new List<Vector3>();       // candidate standing spots, still to be pathfound
+        var badSpots  = new List<Vector3>();       // spots that couldn't be reached; never picked again
+        var paths     = new List<(Vector3 Spot, List<Vector3> Path, bool OnPlot)>();
+        Task<List<Vector3>>? pending = null;
+        Vector3? chosen = null;
 
         runner.Enqueue($"Walking to {patch.Name}", () =>
         {
@@ -136,17 +144,10 @@ internal static unsafe class ScanCropsAction
             var height = beds.Count > 0 ? beds[0].Position.Y : player.Position.Y;
             var centre = new Vector3(patch.X, height, patch.Z);
 
-            if (Garden.FlatDistance(player.Position, centre) <= CloseEnough)
-            {
-                if (NavmeshIpc.IsMoving())
-                    NavmeshIpc.Stop();
-                return true;
-            }
-
             if (now - started > WalkTimeout)
             {
                 runner.Abort($"couldn't reach {patch.Name} within {WalkTimeout.TotalSeconds} seconds.",
-                    "Walk next to the garden patch yourself, then click Scan crops again.");
+                    "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again.");
                 return false;
             }
 
@@ -158,22 +159,34 @@ internal static unsafe class ScanCropsAction
             {
                 case WalkState.Plan:
                 {
-                    if (++tries > MaxWalkTries)
+                    if (++plans > MaxWalkTries)
                     {
                         runner.Abort($"vNavmesh couldn't find a way to {patch.Name}.",
-                            "Walk next to the garden patch yourself, then click Scan crops again. If this keeps happening, rebuild the navmesh in /vnav.");
+                            "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again. "
+                          + "If this keeps happening, rebuild the navmesh in /vnav.");
                         return false;
                     }
 
-                    // 8 spots in a circle around the patch.
+                    // 8 spots in a circle around the patch, moved to the nearest place the character can stand.
                     spots = Enumerable.Range(0, 8)
                         .Select(i => centre + new Vector3(MathF.Cos(i * MathF.PI / 4), 0, MathF.Sin(i * MathF.PI / 4)) * WalkToRange)
-                        .OrderBy(spot => Garden.FlatDistance(player.Position, spot))
+                        .Select(spot => NavmeshIpc.NearestReachable(spot, SpotSnapRange, 3f))
+                        .Where(spot => spot != null
+                                    && Garden.FlatDistance(spot.Value, centre) <= CloseEnough
+                                    && !badSpots.Any(bad => Garden.FlatDistance(bad, spot.Value) < 0.5f))
+                        .Select(spot => spot!.Value)
                         .ToList();
-                    spotIndex = 0;
-                    fallback  = null;
-                    pending   = NavmeshIpc.Pathfind(player.Position, spots[0]);
-                    state     = WalkState.Pathfinding;
+
+                    if (spots.Count == 0)
+                    {
+                        runner.Abort($"there's nowhere to stand next to {patch.Name}.",
+                            "Make sure there's free floor around the garden patch (inside the fence), then click Scan crops again.");
+                        return false;
+                    }
+
+                    paths.Clear();
+                    pending = NavmeshIpc.Pathfind(player.Position, spots[0]);
+                    state   = WalkState.Pathfinding;
                     return false;
                 }
 
@@ -182,50 +195,80 @@ internal static unsafe class ScanCropsAction
                     if (pending is not { IsCompleted: true })
                         return false;
 
+                    var spot = spots[paths.Count];
                     var path = pending.IsCompletedSuccessfully ? pending.Result : null;
-                    if (path is { Count: > 0 })
-                    {
-                        if (StaysOnPlot(path, plotIndex))
-                        {
-                            NavmeshIpc.MoveTo(path);
-                            state = WalkState.Walking;
-                            return false;
-                        }
+                    // A path that stops short of its spot means the spot can't really be reached from here.
+                    var reaches = path is { Count: > 0 } && Garden.FlatDistance(path[^1], spot) <= AtSpotRange;
+                    paths.Add((spot, reaches ? path! : new List<Vector3>(), reaches && StaysOnPlot(path!, plotIndex)));
 
-                        fallback ??= path;
-                    }
-
-                    // Try the next spot around the patch.
-                    if (++spotIndex < spots.Count)
+                    if (paths.Count < spots.Count)
                     {
-                        pending = NavmeshIpc.Pathfind(player.Position, spots[spotIndex]);
+                        pending = NavmeshIpc.Pathfind(player.Position, spots[paths.Count]);
                         return false;
                     }
 
-                    if (fallback != null)
+                    // Shortest path that stays on the plot; "if possible" - otherwise the shortest of the rest.
+                    var best = paths.Where(p => p.Path.Count > 0)
+                        .OrderByDescending(p => p.OnPlot)
+                        .ThenBy(p => PathLength(player.Position, p.Path))
+                        .FirstOrDefault();
+                    if (best.Path == null || best.Path.Count == 0)
                     {
-                        // "If possible": every way to the patch crosses another plot, so take the first one anyway.
-                        Plugin.Log.Information($"No path to {patch.Name} stays on plot {house.Plot}; using one that leaves it.");
-                        NavmeshIpc.MoveTo(fallback);
-                        state = WalkState.Walking;
+                        state = WalkState.Plan; // nothing reachable this time round
                         return false;
                     }
 
-                    state = WalkState.Plan; // nothing found at all: try again (counts as a try)
+                    if (!best.OnPlot)
+                        Plugin.Log.Information($"No path to {patch.Name} stays on plot {house.Plot}; using the shortest one.");
+
+                    // A new spot gets its own retry; re-walking the same spot keeps counting.
+                    if (chosen == null || Garden.FlatDistance(chosen.Value, best.Spot) > 0.1f)
+                        walks = 0;
+                    chosen = best.Spot;
+                    NavmeshIpc.MoveTo(best.Path);
+                    state = WalkState.Walking;
                     return false;
                 }
 
                 case WalkState.Walking:
                 {
-                    // Stopped before getting there (blocked, interrupted...): plan again.
-                    if (!NavmeshIpc.IsMoving())
-                        state = WalkState.Plan;
+                    if (NavmeshIpc.IsMoving())
+                        return false;
+
+                    if (Garden.FlatDistance(player.Position, chosen!.Value) <= AtSpotRange)
+                        return true;
+
+                    // Stopped before the spot (blocked, interrupted...): try the same spot again once,
+                    // then give it up and plan again with the other spots.
+                    if (++walks <= 1)
+                    {
+                        pending = NavmeshIpc.Pathfind(player.Position, chosen.Value);
+                        spots   = new List<Vector3> { chosen.Value };
+                        paths.Clear();
+                        state   = WalkState.Pathfinding;
+                        return false;
+                    }
+
+                    badSpots.Add(chosen.Value);
+                    state = WalkState.Plan;
                     return false;
                 }
             }
 
             return false;
         });
+    }
+
+    private static float PathLength(Vector3 from, List<Vector3> path)
+    {
+        var length = 0f;
+        foreach (var point in path)
+        {
+            length += Vector3.Distance(from, point);
+            from    = point;
+        }
+
+        return length;
     }
 
     /// <summary>
@@ -341,7 +384,8 @@ internal static unsafe class ScanCropsAction
                     if (InteractionErrors.TooFarSince(stateSince))
                     {
                         var bed = Plugin.ObjectTable.FirstOrDefault(o => o.EntityId == current.EntityId);
-                        if (bed == null || !approach.Start(bed.Position))
+                        var standingAt = Plugin.ObjectTable.LocalPlayer?.Position ?? default;
+                        if (bed == null || !approach.Start(bed.Position, standingAt))
                         {
                             runner.Abort($"bed {current.Plot + 1} of {patch.Name} is still out of reach after walking closer {approach.Attempts} time(s).",
                                 "Walk right up to the garden patch (nothing in the way), then click Scan crops again.");
