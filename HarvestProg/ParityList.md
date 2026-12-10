@@ -189,44 +189,50 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 Runs through every character that has **include in rotation** ticked, starting with the current character.
 Items marked *(added)* are steps Claude extrapolated as needed to make the run work; edit or remove freely.
 
+> [!NOTE]
+> **Not automated yet: fertilizing and planting.** Both go through the game's planting agent, and how it picks
+> an item isn't documented anywhere, so guessing could use the wrong item. Until it's captured in game,
+> harvested, cleared and empty beds are listed in the Harvest Summary window to replant by hand.
+
 **Before starting** *(added)*
 
-- [ ] Only characters in the rotation, and only houses with at least one **registered** garden patch
-  - [ ] A house with unregistered patches gets a chat note to run **Scan crops** there first, and is skipped
-- [ ] Check the inventory has what the run needs: **Fishmeal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting
+- [x] Only characters in the rotation, and only houses with at least one **registered** garden patch
+  - [x] A house with unregistered patches gets a note to run **Scan crops** there first, and its unregistered patches are skipped *(the note is in the Harvest Summary window)*
+- [ ] Check the inventory has what the run needs: **Fishmeal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting *(waits on fertilizing / planting)*
   - [ ] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run)
-- [ ] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail)*
+- [x] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail; checked before each harvest, a full inventory skips that bed and lists it)*
 
-1. [ ] Teleports to the first house on the housing list of current character
-   - [ ] Use Lifestream to get there, including travelling to the house's world first *(added)*
-   - [ ] Wait until the character is standing in the house's ward *(added)*
-2. [ ] Paths towards registered garden patches using vNavmesh
-   - [ ] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
-3. [ ] Interact with each plot on the garden patch
-   - [ ] Ignore patches that are harvest locked and fully grown
-     - [ ] **Harvest Locked** plots are never harvested, replanted or removed; they're only fertilized and watered, and only while **not fully grown**. A fully grown locked plot is skipped entirely
-   - [ ] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(added; same as Scan Crops)*
-   - [ ] Click through the crop status dialogue, then read the crop menu to see which case applies *(added)*
+1. [x] Teleports to the first house on the housing list of current character
+   - [x] Use Lifestream to get there, including travelling to the house's world first *(added; Lifestream's address travel. Each house's world is read from the game's estate list once the character is logged in)*
+   - [x] Wait until the character is standing in the house's ward *(added; a house Lifestream can't reach is skipped and listed)*
+2. [x] Paths towards registered garden patches using vNavmesh
+   - [x] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
+3. [x] Interact with each plot on the garden patch
+   - [x] Ignore patches that are harvest locked and fully grown
+     - [x] **Harvest Locked** plots are never harvested, replanted or removed; they're only fertilized and watered, and only while **not fully grown**. A fully grown locked plot is skipped entirely
+   - [x] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(added; same as Scan Crops; a bed still out of reach is skipped and listed)*
+   - [x] Click through the crop status dialogue, then read the crop menu to see which case applies *(added; menu options are matched in English for now)*
    - If **not harvestable**:
      - [ ] Fertilize and water each plot
-       - [ ] Fertilize: "Fertilize Crop", then pick Fishmeal from the item list *(added)*
-       - [ ] Water: "Tend Crop" *(added)*
+       - [ ] Fertilize: "Fertilize Crop", then pick Fishmeal from the item list *(added; not automated yet, see the note above)*
+       - [x] Water: "Tend Crop" *(added)*
    - If **harvestable**:
-     - [ ] Harvest
-     - [ ] Replant with current seed / soil, then fertilize and water
+     - [x] Harvest
+     - [ ] Replant with current seed / soil, then fertilize and water *(not automated yet; listed in the summary to replant by hand)*
        - [ ] Use **Next Seed** / **Next Soil** if set, otherwise the current ones; they become the new **Current Seed** / **Current Soil** *(added; also ticks off the two open items under 3.2 Garden Patch Window)*
        - [ ] Plant via the planting window (pick soil, then seed) *(added)*
    - If **empty** *(added)*:
-     - [ ] Plant **Next Seed** / **Next Soil**, then fertilize and water
+     - [ ] Plant **Next Seed** / **Next Soil**, then fertilize and water *(not automated yet; listed in the summary)*
    - If **withered** *(added)*:
-     - [ ] Remove the dead crop, then plant like an empty bed
-   - [ ] Update the plot's stored state after each step: stage, last watered, last fertilized, seed / soil *(added)*
-4. [ ] Repeat for the next house on the list
-5. [ ] When all houses are finished, log into the next character on the list
-   - [ ] Reuse **Log in to character** (Lifestream) *(added)*
-6. [ ] Wait for log-in and repeat starting from 1
-7. [ ] After the last character, show a recap of the run *(added)*:
-   - [ ] In a new **summary window**: plots harvested / replanted / fertilized / watered (per character and house), and anything skipped and why (locked and fully grown, missing seeds / soil / Fishmeal, unregistered patches, inventory full)
-   - [ ] As a chat message: the totals, plus how many plots were skipped
+     - [x] Remove the dead crop *(answers yes to the confirmation)*
+     - [ ] Then plant like an empty bed *(not automated yet; listed in the summary)*
+   - [x] Update the plot's stored state after each step: stage, last watered, last fertilized, seed / soil *(added; from the game's chat messages, by the same code that reads them when you garden by hand)*
+4. [x] Repeat for the next house on the list
+5. [x] When all houses are finished, log into the next character on the list
+   - [x] Reuse **Log in to character** (Lifestream) *(added)*
+6. [x] Wait for log-in and repeat starting from 1
+7. [x] After the last character, show a recap of the run *(added)*:
+   - [x] In a new **summary window**: plots harvested / replanted / fertilized / watered (per character and house), and anything skipped and why (locked and fully grown, missing seeds / soil / Fishmeal, unregistered patches, inventory full) *(updates live while the run goes; opens by itself at the end, also when the run is aborted)*
+   - [x] As a chat message: the totals, plus how many plots were skipped
 
-- [ ] "Abort Actions" stops the run at any point *(added; same as the other actions)*
+- [x] "Abort Actions" stops the run at any point *(added; same as the other actions)*

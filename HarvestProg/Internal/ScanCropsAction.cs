@@ -113,6 +113,22 @@ internal static unsafe class ScanCropsAction
     }
 
     /// <summary>
+    /// For other actions that walk to garden patches with EnqueueWalk (Start Harvest): call once per ward, before
+    /// the walks. Allows one last-resort navmesh rebuild again, and rebuilds up front if the config window says so.
+    /// </summary>
+    internal static void BeginWalking(ActionRunner runner, Configuration config)
+    {
+        runner.Enqueue("Preparing to walk", () =>
+        {
+            navmeshRebuilt = false;
+            return true;
+        });
+
+        if (config.RebuildNavmeshBeforeScan)
+            EnqueueRebuild(runner);
+    }
+
+    /// <summary>
     /// Rebuilds the ward's navmesh before walking anywhere, every time Scan crops is clicked. vNavmesh's saved
     /// mesh for a housing ward can be stale or missing the estates' fences and gates, which sends paths through
     /// fences or into the dead end by the placard; a fresh build from the game's collision data fixes that.
@@ -163,7 +179,7 @@ internal static unsafe class ScanCropsAction
         && house.Ward == ward + 1;
 
     /// <summary>The bed objects of a saved patch (only X and Z are saved, so compare on the ground plane).</summary>
-    private static List<IGameObject> BedsOf(GardenPatch patch)
+    internal static List<IGameObject> BedsOf(GardenPatch patch)
         => Plugin.ObjectTable
             .Where(o => Garden.IsCrop(o) && Garden.FlatDistance(o.Position, new Vector3(patch.X, 0, patch.Z)) < 0.5f)
             .OrderByDescending(o => o.EntityId) // same bed order as Garden.BedsAt: highest entity id = bed 1
@@ -192,7 +208,7 @@ internal static unsafe class ScanCropsAction
     //                at all): the navmesh is probably stale, so have vNavmesh rebuild it, wait for that, and start
     //                planning afresh. At most once per Scan crops click.
     // The chosen route is kept for re-tries, so the character can't flip between sides of the fence.
-    private static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
+    internal static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
     {
         var plotIndex = house.Plot - 1;
 
@@ -815,7 +831,7 @@ internal static unsafe class ScanCropsAction
     /// A dialogue can't be closed like a menu; it's advanced by clicking it. To click it we hand the window
     /// a fake mouse-click event, like the game does for a real click (and like TextAdvance does).
     /// </summary>
-    private static bool AdvanceDialogue(ref DateTime lastClick)
+    internal static bool AdvanceDialogue(ref DateTime lastClick)
     {
         var addon = Plugin.GameGui.GetAddonByName<AtkUnitBase>(StatusDialogue);
         if (addon == null || !addon->IsVisible)
@@ -836,7 +852,7 @@ internal static unsafe class ScanCropsAction
         return true;
     }
 
-    private static bool IsVisible(string addonName)
+    internal static bool IsVisible(string addonName)
     {
         var addon = Plugin.GameGui.GetAddonByName<AtkUnitBase>(addonName);
         return addon != null && addon->IsVisible;

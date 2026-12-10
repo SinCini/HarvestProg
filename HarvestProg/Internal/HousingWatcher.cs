@@ -110,11 +110,38 @@ internal sealed unsafe class HousingWatcher : IDisposable
             District = district.Name,
             Ward     = ward + 1,
             Plot     = plot + 1,
+            WorldId  = player.CurrentWorld.RowId,
             Size     = GetPlotSize(district, plot),
         });
         config.Save();
 
         Plugin.ChatGui.Print($"[HarvestProg] Added {type.Value.Label()} house: {district.Name} Ward {ward + 1} Plot {plot + 1}.");
+    }
+
+    /// <summary>
+    /// Fills in HouseEntry.WorldId for the logged-in character's houses, from the game's list of estates they
+    /// own / belong to / share (each id carries its world). Houses saved before WorldId existed get it this way.
+    /// Returns how many houses changed.
+    /// </summary>
+    public static int FillWorldIds(CharacterEntry character)
+    {
+        var changed = 0;
+        foreach (var (estate, index, _) in OwnedEstates)
+        {
+            var id = HousingManager.GetOwnedHouseId(estate, index);
+            if (id.Id == 0 || id.Id == ulong.MaxValue || id.IsApartment
+             || !HousingDistricts.TryGet(id.TerritoryTypeId, out var district))
+                continue;
+
+            var house = character.Houses.FirstOrDefault(h => h.IsAt(district.Name, id.WardIndex + 1, id.PlotIndex + 1));
+            if (house != null && house.WorldId != id.WorldId)
+            {
+                house.WorldId = id.WorldId;
+                ++changed;
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>If the plot is one of this character's estates, returns which kind.</summary>

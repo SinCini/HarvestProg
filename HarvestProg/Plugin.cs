@@ -39,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private MainWindow MainWindow { get; init; }
     private GardenPatchWindow GardenPatchWindow { get; init; }
     private DebugWindow DebugWindow { get; init; }
+    private HarvestSummaryWindow HarvestSummaryWindow { get; init; }
 
     private readonly HousingWatcher housingWatcher;
     private readonly GardenScanner  gardenScanner;
@@ -58,11 +59,13 @@ public sealed class Plugin : IDalamudPlugin
         MainWindow        = new MainWindow(this);
         GardenPatchWindow = new GardenPatchWindow(this);
         DebugWindow       = new DebugWindow();
+        HarvestSummaryWindow = new HarvestSummaryWindow();
 
         WindowSystem.AddWindow(ConfigWindow);
         WindowSystem.AddWindow(MainWindow);
         WindowSystem.AddWindow(GardenPatchWindow);
         WindowSystem.AddWindow(DebugWindow);
+        WindowSystem.AddWindow(HarvestSummaryWindow);
 
         // Adds houses automatically when you walk onto one of your estates.
         housingWatcher = new HousingWatcher(this);
@@ -101,6 +104,7 @@ public sealed class Plugin : IDalamudPlugin
         MainWindow.Dispose();
         GardenPatchWindow.Dispose();
         DebugWindow.Dispose();
+        HarvestSummaryWindow.Dispose();
         housingWatcher.Dispose();
         gardenScanner.Dispose();
         cropWatcher.Dispose();
@@ -127,13 +131,34 @@ public sealed class Plugin : IDalamudPlugin
         => GardenPatchWindow.Open(character, house, patch, plotIndex);
 
     // TODO: "Actions Performed" in the parity list. For now this only reports what it would do.
+    /// <summary>The Start Harvest run in progress (or the last one), for the summary window and aborts.</summary>
+    private HarvestSummary? harvestSummary;
+
+    /// <summary>Visits every character in the rotation and tends their registered garden patches.</summary>
     public void StartHarvest()
     {
-        var characters = Configuration.Characters.Where(c => c.InRotation).ToList();
-        var plots      = characters.SelectMany(c => c.Houses).SelectMany(h => h.Patches).SelectMany(p => p.Plots).ToList();
+        if (WhyActionsCantStart() is { } reason)
+        {
+            ChatGui.PrintError($"[HarvestProg] {reason}");
+            return;
+        }
 
-        ChatGui.Print($"[HarvestProg] Start Harvest isn't implemented yet. It would visit {characters.Count} character(s) "
-          + $"and {plots.Count(p => !p.Locked)} plot(s) that aren't harvest locked.");
+        if (!Configuration.Characters.Any(c => c.InRotation))
+        {
+            ChatGui.PrintError("[HarvestProg] No character is in the rotation (tick the box next to a character).");
+            return;
+        }
+
+        harvestSummary = new HarvestSummary();
+        HarvestSummaryWindow.Summary = harvestSummary;
+        HarvestAction.Enqueue(this, harvestSummary);
+    }
+
+    /// <summary>Opens the Harvest Summary window on the given run.</summary>
+    internal void ShowHarvestSummary(HarvestSummary summary)
+    {
+        HarvestSummaryWindow.Summary = summary;
+        HarvestSummaryWindow.IsOpen  = true;
     }
 
     /// <summary>Why actions can't start right now, or null if they can.</summary>
@@ -176,6 +201,14 @@ public sealed class Plugin : IDalamudPlugin
         catch (System.Exception ex)
         {
             Log.Warning(ex, "Couldn't ask Lifestream to abort.");
+        }
+
+        // A Start Harvest run that was stopped still gets its recap, marked as stopped early.
+        if (harvestSummary is { Finished: null } summary)
+        {
+            summary.Finish("aborted (see the red chat lines for why).");
+            ChatGui.Print($"[HarvestProg] {summary.ChatLine()}");
+            ShowHarvestSummary(summary);
         }
     }
 

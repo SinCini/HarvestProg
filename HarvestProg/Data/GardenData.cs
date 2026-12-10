@@ -57,6 +57,10 @@ public class HouseEntry
     public int       Plot     { get; set; } = 1;
     public PlotSize  Size     { get; set; } = PlotSize.Cottage;
 
+    /// <summary>The world the house is on (row in the World sheet); 0 = not known yet (saved before this existed).
+    /// Start Harvest needs it to travel there, and fills it in from the game's estate list.</summary>
+    public uint      WorldId  { get; set; }
+
     public List<GardenPatch> Patches { get; set; } = new();
 
     /// <summary>Set once the yard has been scanned for garden patches, so it only happens once.</summary>

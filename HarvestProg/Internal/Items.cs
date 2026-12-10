@@ -116,6 +116,22 @@ internal static class Items
         return total;
     }
 
+    /// <summary>Empty slots across the four main inventory pages.</summary>
+    public static int FreeInventorySlots()
+    {
+        var free = 0;
+        foreach (var page in InventoryPages)
+        {
+            foreach (var slot in Plugin.GameInventory.GetInventoryItems(page))
+            {
+                if (slot.IsEmpty)
+                    ++free;
+            }
+        }
+
+        return free;
+    }
+
     public static string Name(uint itemId)
     {
         if (itemId == 0)

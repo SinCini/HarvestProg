@@ -13,7 +13,11 @@ namespace HarvestProg.Internal;
 /// </summary>
 internal sealed class ActionRunner : IDisposable
 {
-    private readonly Queue<(string Name, Func<bool> Step)> steps = new();
+    // A list rather than a queue, so steps can also be inserted right after the running one (InsertAfterCurrent).
+    private readonly List<(string Name, Func<bool> Step)> steps = new();
+
+    // While InsertAfterCurrent runs, Enqueue collects steps here instead of adding them to the end.
+    private List<(string Name, Func<bool> Step)>? inserting;
 
     public ActionRunner()
     {
@@ -31,11 +35,36 @@ internal sealed class ActionRunner : IDisposable
 
     /// <summary>Name of the step running right now, for the UI.</summary>
     public string? CurrentStep
-        => steps.TryPeek(out var step) ? step.Name : null;
+        => steps.Count > 0 ? steps[0].Name : null;
 
     /// <summary>Adds a step to the end of the queue. step is called every frame until it returns true.</summary>
     public void Enqueue(string name, Func<bool> step)
-        => steps.Enqueue((name, step));
+        => (inserting ?? steps).Add((name, step));
+
+    /// <summary>
+    /// Runs enqueueSteps, but every step it Enqueue()s goes right after the step that's running now
+    /// (in the order they were enqueued) instead of at the end. For a step that only finds out while running
+    /// what has to happen next, e.g. "plan this character's houses" in the middle of a multi-character run.
+    /// </summary>
+    public void InsertAfterCurrent(Action enqueueSteps)
+    {
+        var collected = new List<(string Name, Func<bool> Step)>();
+        var outer     = inserting;
+        inserting = collected;
+        try
+        {
+            enqueueSteps();
+        }
+        finally
+        {
+            inserting = outer;
+        }
+
+        if (outer != null)
+            outer.AddRange(collected);
+        else
+            steps.InsertRange(Math.Min(1, steps.Count), collected);
+    }
 
     /// <summary>Raised after Abort(), so work handed to other plugins (e.g. Lifestream) can be stopped too.</summary>
     public event Action? Aborted;
@@ -58,8 +87,10 @@ internal sealed class ActionRunner : IDisposable
 
     private void OnUpdate(IFramework framework)
     {
-        if (!steps.TryPeek(out var current))
+        if (steps.Count == 0)
             return;
+
+        var current = steps[0];
 
         bool finished;
         try
@@ -76,6 +107,6 @@ internal sealed class ActionRunner : IDisposable
 
         // The step may have called Abort() itself, which already emptied the queue.
         if (finished && steps.Count > 0)
-            steps.Dequeue();
+            steps.RemoveAt(0);
     }
 }
