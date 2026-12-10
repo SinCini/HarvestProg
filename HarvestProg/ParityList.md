@@ -167,7 +167,7 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
    - [x] Restrict pathing to stay within the estate plot's boundaries (if possible) *(8 standing spots around the patch, snapped to walkable floor; takes the shortest path that stays on the plot, otherwise the shortest one)*
    - [x] Don't path back and forth through the estate's fence *(walks to ONE chosen spot and only counts as arrived there, not just "near the patch", which can be outside the fence; re-tries keep that spot; walking closer stays on the side the character is on)*
    - [x] No walk when already standing beside the patch on the house's own plot
-   - [x] Don't path via the estate's placard (dead end just outside the gate) *(paths keep 2 yalms away from it; if that blocks every way in, it plans without avoiding it)*
+   - [x] Don't path via the estate's placard (dead end just outside the gate) *(every path is checked to keep 2 yalms away from the placard and from any spot it got stuck; if every direct path goes past one, it tries detours around it; only if nothing keeps clear does it take the path that keeps farthest away)*
    - [x] Dead-end detection: if the character barely moves for 2.5 s while walking, stop and re-plan around that spot
    - [x] Standing spots are snapped with vNavmesh's plain nearest-point query (its "reachable" variant rejected whole estate yards); reachability is checked by pathfinding instead
 2. [x] Interact with each bed on the garden patch to fully assign plants (empty beds are recorded as empty)
