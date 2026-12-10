@@ -38,6 +38,12 @@ internal static unsafe class ScanCropsAction
 
     private static readonly TimeSpan StuckTime = TimeSpan.FromSeconds(2.5); // ...for this long while walking = stuck
     private const int   MaxWalkTries  = 3;
+    private const int   RebuildAfterStuck = 2; // dead ends in one walk before the navmesh is rebuilt
+    private static readonly TimeSpan RebuildMinWait = TimeSpan.FromSeconds(1); // give vNavmesh time to drop the old mesh
+    private static readonly TimeSpan RebuildTimeout = TimeSpan.FromMinutes(3);
+
+    // The navmesh is rebuilt at most once per Scan crops click (a rebuild takes a while and won't help twice).
+    private static bool navmeshRebuilt;
     private const int   MaxInteractTries = 3;
 
     private static readonly TimeSpan WalkTimeout      = TimeSpan.FromSeconds(60);
@@ -59,6 +65,9 @@ internal static unsafe class ScanCropsAction
 
     public static void Enqueue(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, int pass = 1)
     {
+        if (pass == 1)
+            navmeshRebuilt = false;
+
         runner.Enqueue("Checking location", () =>
         {
             if (IsAtHouse(config, character, house))
@@ -113,7 +122,7 @@ internal static unsafe class ScanCropsAction
             .OrderByDescending(o => o.EntityId) // same bed order as Garden.BedsAt: highest entity id = bed 1
             .ToList();
 
-    private enum WalkState { Plan, Pathfinding, Walking }
+    private enum WalkState { Plan, Pathfinding, Walking, Rebuilding }
 
     /// <summary>One way to try reaching a standing spot: straight there, or first to a detour point and then on.</summary>
     private readonly record struct Route(Vector3 Spot, Vector3? Via);
@@ -132,6 +141,9 @@ internal static unsafe class ScanCropsAction
     //                Of the paths that keep clear, the shortest one that stays on the plot wins,
     //   Walking:     walk to that ONE spot. Arrival means "at that spot", not just "near the patch":
     //                near the patch can also be the other side of the estate's fence.
+    //   Rebuilding:  the fence / dead-end problem keeps coming back (RebuildAfterStuck dead ends, or no way found
+    //                at all): the navmesh is probably stale, so have vNavmesh rebuild it, wait for that, and start
+    //                planning afresh. At most once per Scan crops click.
     // The chosen route is kept for re-tries, so the character can't flip between sides of the fence.
     private static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
     {
@@ -158,6 +170,33 @@ internal static unsafe class ScanCropsAction
         // "Stuck" = vNavmesh still says it's walking but the character has barely moved for a while.
         var progressAt  = DateTime.MinValue;
         var progressPos = Vector3.Zero;
+        var stuckCount  = 0;
+        var rebuildAt   = DateTime.MinValue;
+
+        // Has vNavmesh rebuild the navmesh and forgets everything learnt from the old one.
+        // False if it's been done already this scan or couldn't be started.
+        bool TryRebuild(string why)
+        {
+            if (navmeshRebuilt)
+                return false;
+            navmeshRebuilt = true;
+
+            NavmeshIpc.Stop();
+            if (!NavmeshIpc.Rebuild())
+                return false;
+
+            Plugin.Log.Information($"Walking to {patch.Name}: {why}; rebuilding the navmesh.");
+            Plugin.ChatGui.Print($"[HarvestProg] {why}; rebuilding the navmesh (vNavmesh), this can take a minute.");
+            avoids.Clear();
+            badSpots.Clear();
+            lookedForPlacard = false; // looked for again afterwards
+            chosen     = null;
+            plans      = 0;
+            stuckCount = 0;
+            rebuildAt  = DateTime.UtcNow;
+            state      = WalkState.Rebuilding;
+            return true;
+        }
 
         // Starts pathfinding the next route (its first leg if it has a detour).
         void StartRoute(Vector3 from, Route route)
@@ -179,6 +218,24 @@ internal static unsafe class ScanCropsAction
             var beds   = BedsOf(patch);
             var height = beds.Count > 0 ? beds[0].Position.Y : player.Position.Y;
             var centre = new Vector3(patch.X, height, patch.Z);
+
+            // Waiting for the rebuilt navmesh. Doesn't count towards the walk timeout.
+            if (state == WalkState.Rebuilding)
+            {
+                if (now - rebuildAt < RebuildMinWait || !NavmeshIpc.IsReady())
+                {
+                    if (now - rebuildAt > RebuildTimeout)
+                    {
+                        runner.Abort("vNavmesh didn't finish rebuilding the navmesh.",
+                            "Open /vnav and check the build progress (or click Rebuild there), then click Scan crops again.");
+                    }
+                    return false;
+                }
+
+                Plugin.Log.Information($"Walking to {patch.Name}: navmesh rebuilt; planning again.");
+                started = now;
+                state   = WalkState.Plan;
+            }
 
             // Already standing beside the patch, on the house's own plot (so inside its fence): no walk needed.
             // Only checked before the first plan; once walking, arrival means reaching the chosen spot.
@@ -204,6 +261,9 @@ internal static unsafe class ScanCropsAction
                 {
                     if (++plans > MaxWalkTries)
                     {
+                        if (TryRebuild($"no way to {patch.Name} found"))
+                            return false;
+
                         runner.Abort($"vNavmesh couldn't find a way to {patch.Name}.",
                             "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again. "
                           + "If this keeps happening, rebuild the navmesh in /vnav.");
@@ -373,6 +433,9 @@ internal static unsafe class ScanCropsAction
 
                         Plugin.Log.Information($"Stuck at {player.Position} walking to {patch.Name}; re-planning around {deadEnd}.");
                         NavmeshIpc.Stop();
+                        if (++stuckCount >= RebuildAfterStuck && TryRebuild($"stuck {stuckCount} times walking to {patch.Name}"))
+                            return false;
+
                         avoids.Add(deadEnd);
                         state = WalkState.Plan;
                         return false;
