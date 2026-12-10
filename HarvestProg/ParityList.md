@@ -34,6 +34,8 @@ Character
 
 ### 3.1 Main Window
 
+- [x] All text in the main window at 75% of the normal size *(a smaller copy of Dalamud's default font; button icons keep their size)*
+
 **Top-level buttons**
 
 - [x] **"Start Harvest"** button
@@ -46,6 +48,8 @@ Character
 
 - [x] Highlight current character name *(the logged-in character's name is drawn in light blue)*
 - [x] Change background panel of the character name to most urgent last-watered state color but with 50% opacity *(worst of any of their crops: red withered > yellow wilting > green healthy; no panel until a crop has watering data; hover the name to see it)*
+- [x] Shorthand inventory count of fishmeal (FM) *(shown after the name; live for the logged-in character, otherwise the count saved the last time they were logged in; "?" until then)*
+- [x] Shorthand inventory count of Grade 3 Thanalan topsoil (G3T) *(same as FM; hover the counts for details)*
 - [x] Toggle: include in rotation
 - [x] Button: log in to this character
 - [x] Button: per-character configuration

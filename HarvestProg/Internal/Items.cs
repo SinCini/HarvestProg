@@ -69,6 +69,53 @@ internal static class Items
         return soilIds.Contains(itemId);
     }
 
+    private static readonly Dictionary<string, uint> idByEnglishName = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// An item's id from its English name (e.g. "Fishmeal"), whatever language the client uses; 0 if there's
+    /// no such item. Looked up once per name, then remembered.
+    /// </summary>
+    public static uint IdByEnglishName(string name)
+    {
+        if (idByEnglishName.TryGetValue(name, out var cached))
+            return cached;
+
+        uint found = 0;
+        foreach (var item in Plugin.DataManager.GetExcelSheet<Item>(ClientLanguage.English))
+        {
+            if (item.Name.ToString().Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                found = item.RowId;
+                break;
+            }
+        }
+
+        if (found == 0)
+            Plugin.Log.Warning($"No item called \"{name}\" in the game data; its count will show 0.");
+
+        idByEnglishName[name] = found;
+        return found;
+    }
+
+    /// <summary>How many of the item are in the main inventory (all four pages, NQ and HQ together).</summary>
+    public static int CountInInventory(uint itemId)
+    {
+        if (itemId == 0)
+            return 0;
+
+        var total = 0;
+        foreach (var page in InventoryPages)
+        {
+            foreach (var slot in Plugin.GameInventory.GetInventoryItems(page))
+            {
+                if (!slot.IsEmpty && slot.BaseItemId == itemId)
+                    total += (int)slot.Quantity;
+            }
+        }
+
+        return total;
+    }
+
     public static string Name(uint itemId)
     {
         if (itemId == 0)

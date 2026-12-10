@@ -33,6 +33,13 @@ public class CharacterEntry
 
     public List<HouseEntry> Houses { get; set; } = new();
 
+    // Inventory counts shown in the character list. Only the logged-in character's inventory can be read,
+    // so these are saved while the character is logged in and shown as "last seen" for the others.
+    // Null = never seen yet.
+    public int?      FishmealCount     { get; set; }
+    public int?      G3TopsoilCount    { get; set; }
+    public DateTime? InventorySeen     { get; set; }
+
     public string DisplayName()
         => $"{Name} @ {World}";
 
