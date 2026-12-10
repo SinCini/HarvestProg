@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Plugin.Ipc;
 
 namespace HarvestProg.Internal;
@@ -37,6 +39,22 @@ internal static class NavmeshIpc
     public static bool IsMoving()
         => (pathfindInProgress ??= Plugin.PluginInterface.GetIpcSubscriber<bool>(Prefix + "SimpleMove.PathfindInProgress")).InvokeFunc()
         || (pathIsRunning      ??= Plugin.PluginInterface.GetIpcSubscriber<bool>(Prefix + "Path.IsRunning")).InvokeFunc();
+
+    private static ICallGateSubscriber<Vector3, Vector3, bool, Task<List<Vector3>>>? pathfind;
+    private static ICallGateSubscriber<List<Vector3>, bool, object>?                 moveTo;
+
+    /// <summary>
+    /// Works out a walking path (fly = false) without moving. The Task finishes in the background;
+    /// check IsCompleted each frame. The result is the list of waypoints, empty if there's no way there.
+    /// </summary>
+    public static Task<List<Vector3>> Pathfind(Vector3 from, Vector3 to)
+        => (pathfind ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, Vector3, bool, Task<List<Vector3>>>(Prefix + "Nav.Pathfind"))
+            .InvokeFunc(from, to, false);
+
+    /// <summary>Walks along waypoints we've already chosen (e.g. one of the paths from Pathfind).</summary>
+    public static void MoveTo(List<Vector3> waypoints)
+        => (moveTo ??= Plugin.PluginInterface.GetIpcSubscriber<List<Vector3>, bool, object>(Prefix + "Path.MoveTo"))
+            .InvokeAction(waypoints, false);
 
     /// <summary>Stops walking.</summary>
     public static void Stop()

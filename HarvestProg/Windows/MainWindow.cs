@@ -329,8 +329,9 @@ public class MainWindow : Window, IDisposable
         using var id = ImRaii.PushId($"house{index}");
 
         // "Scan crops" sits in front of the house's tree node, like the character row's buttons.
-        // It only appears while some garden patch isn't registered yet (patch number or a bed's crop unknown).
-        if (house.NeedsCropScan())
+        // It only appears while some garden patch isn't registered yet (patch number or a bed's crop unknown)
+        // and you're logged in to this character, standing in the house's ward.
+        if (house.NeedsCropScan() && ScanCropsAction.IsAtHouse(config, character, house))
         {
             var cantScan = plugin.WhyActionsCantStart();
             using (ImRaii.Disabled(cantScan != null))
@@ -340,7 +341,7 @@ public class MainWindow : Window, IDisposable
             }
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip("Scan crops: walk to each unregistered garden patch and check every bed."
-                  + (cantScan != null ? $"\n{cantScan}" : "\nYou must be logged in to this character, in the house's ward."));
+                  + (cantScan != null ? $"\n{cantScan}" : string.Empty));
 
             ImGui.SameLine();
         }

@@ -155,10 +155,12 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 
 - [x] Only appears when garden patches aren't registered and plants aren't assigned to plots
   - A patch is **registered** once its in-game patch number is known and every bed has been interacted with at least once
-- [x] Requires being logged in to that character, in the house's ward (otherwise aborts with a HOW TO FIX line)
+- [x] Requires being logged in to that character, in the house's ward (otherwise the button is hidden)
 
 1. [x] Path towards each unregistered garden patch using vNavmesh
+   - [x] Restrict pathing to stay within the estate plot's boundaries (if possible) *(tries 8 spots around the patch and takes the first path that doesn't leave the plot once on it; otherwise uses the first path found)*
 2. [x] Interact with each bed on the garden patch to fully assign plants (empty beds are recorded as empty)
+   - [x] On the first bed of each patch, let the game show the crop menu so the patch number ("8th Bed, 3rd Patch") is read and the patch registered *(waits up to 5 s before closing it)*
 3. [x] Repeat until all garden patches are fully registered (2 passes, then abort with a HOW TO FIX line)
 
 - [x] "Abort Actions" also stops vNavmesh's walking

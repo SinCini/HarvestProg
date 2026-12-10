@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -12,10 +13,11 @@ namespace HarvestProg.Internal;
 
 /// <summary>
 /// "Scan Crops" from the parity list, as ActionRunner steps:
-///   1. Check the character is standing in the house's ward.
+///   1. Check the character is standing in the house's ward (the button is hidden otherwise).
 ///   2. For every garden patch that isn't fully registered:
-///        a. walk next to it with vNavmesh,
-///        b. interact with each bed that hasn't been checked yet.
+///        a. walk next to it with vNavmesh, preferring a path that stays on the estate's plot,
+///        b. interact with each bed that hasn't been checked yet. On the first bed the crop menu is left
+///           open until the patch number has been read from it.
 ///           CropWatcher does the actual reading (it listens to the menu and chat message every interaction
 ///           causes), this only targets the bed, interacts, waits, and closes the menu again.
 ///   3. If something is still unregistered, go round once more; after that, abort with instructions.
@@ -34,6 +36,7 @@ internal static unsafe class ScanCropsAction
     private static readonly TimeSpan ChatWait         = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan CloseTimeout     = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SettleTime       = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan RegisterTimeout  = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DialogueClickGap = TimeSpan.FromMilliseconds(250);
 
     // An interaction with a bed opens one of these.
@@ -58,7 +61,7 @@ internal static unsafe class ScanCropsAction
 
         foreach (var patch in house.Patches.Where(p => p.AutoDetected && !p.IsFullyRegistered()))
         {
-            EnqueueWalk(runner, patch);
+            EnqueueWalk(runner, house, patch);
             EnqueueBeds(runner, config, patch);
         }
 
@@ -86,7 +89,8 @@ internal static unsafe class ScanCropsAction
         });
     }
 
-    private static bool IsAtHouse(Configuration config, CharacterEntry character, HouseEntry house)
+    /// <summary>True when logged in to character and standing outside in the house's ward. The main window hides the button otherwise.</summary>
+    public static bool IsAtHouse(Configuration config, CharacterEntry character, HouseEntry house)
         => Garden.CurrentCharacter(config) == character
         && Garden.TryGetCurrentWard(out var district, out var ward)
         && house.District == district.Name
@@ -99,11 +103,24 @@ internal static unsafe class ScanCropsAction
             .OrderByDescending(o => o.EntityId) // same bed order as Garden.BedsAt: highest entity id = bed 1
             .ToList();
 
-    private static void EnqueueWalk(ActionRunner runner, GardenPatch patch)
+    private enum WalkState { Plan, Pathfinding, Walking }
+
+    // Walking to a patch, keeping to the estate's own plot where possible:
+    //   Plan:        pick spots all around the patch (nearest to the player first),
+    //   Pathfinding: ask vNavmesh for a path to each spot in turn, without moving yet,
+    //                and take the first path that stays on the plot once it has entered it,
+    //   Walking:     walk that path (or, if no path stays on the plot, the first one found).
+    private static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
     {
-        DateTime? started     = null;
-        DateTime  lastRequest = DateTime.MinValue;
-        var       tries       = 0;
+        var plotIndex = house.Plot - 1;
+
+        DateTime? started = null;
+        var       state   = WalkState.Plan;
+        var       tries   = 0;
+        var       spots   = new List<Vector3>();
+        var       spotIndex = 0;
+        Task<List<Vector3>>? pending  = null;
+        List<Vector3>?       fallback = null;
 
         runner.Enqueue($"Walking to {patch.Name}", () =>
         {
@@ -115,11 +132,11 @@ internal static unsafe class ScanCropsAction
             started ??= now;
 
             // The beds carry the patch's real height; until they've loaded, use the player's.
-            var beds        = BedsOf(patch);
-            var height      = beds.Count > 0 ? beds[0].Position.Y : player.Position.Y;
-            var destination = new Vector3(patch.X, height, patch.Z);
+            var beds   = BedsOf(patch);
+            var height = beds.Count > 0 ? beds[0].Position.Y : player.Position.Y;
+            var centre = new Vector3(patch.X, height, patch.Z);
 
-            if (Garden.FlatDistance(player.Position, destination) <= CloseEnough)
+            if (Garden.FlatDistance(player.Position, centre) <= CloseEnough)
             {
                 if (NavmeshIpc.IsMoving())
                     NavmeshIpc.Stop();
@@ -134,24 +151,102 @@ internal static unsafe class ScanCropsAction
             }
 
             // vNavmesh builds the zone's navmesh after zoning in; wait for it.
-            if (!NavmeshIpc.IsReady() || NavmeshIpc.IsMoving())
+            if (!NavmeshIpc.IsReady())
                 return false;
 
-            // Not moving and not there yet: (re)start the walk, a few times at most.
-            if (now - lastRequest < TimeSpan.FromSeconds(2))
-                return false;
-
-            if (++tries > MaxWalkTries)
+            switch (state)
             {
-                runner.Abort($"vNavmesh couldn't find a way to {patch.Name}.",
-                    "Walk next to the garden patch yourself, then click Scan crops again. If this keeps happening, rebuild the navmesh in /vnav.");
-                return false;
+                case WalkState.Plan:
+                {
+                    if (++tries > MaxWalkTries)
+                    {
+                        runner.Abort($"vNavmesh couldn't find a way to {patch.Name}.",
+                            "Walk next to the garden patch yourself, then click Scan crops again. If this keeps happening, rebuild the navmesh in /vnav.");
+                        return false;
+                    }
+
+                    // 8 spots in a circle around the patch.
+                    spots = Enumerable.Range(0, 8)
+                        .Select(i => centre + new Vector3(MathF.Cos(i * MathF.PI / 4), 0, MathF.Sin(i * MathF.PI / 4)) * WalkToRange)
+                        .OrderBy(spot => Garden.FlatDistance(player.Position, spot))
+                        .ToList();
+                    spotIndex = 0;
+                    fallback  = null;
+                    pending   = NavmeshIpc.Pathfind(player.Position, spots[0]);
+                    state     = WalkState.Pathfinding;
+                    return false;
+                }
+
+                case WalkState.Pathfinding:
+                {
+                    if (pending is not { IsCompleted: true })
+                        return false;
+
+                    var path = pending.IsCompletedSuccessfully ? pending.Result : null;
+                    if (path is { Count: > 0 })
+                    {
+                        if (StaysOnPlot(path, plotIndex))
+                        {
+                            NavmeshIpc.MoveTo(path);
+                            state = WalkState.Walking;
+                            return false;
+                        }
+
+                        fallback ??= path;
+                    }
+
+                    // Try the next spot around the patch.
+                    if (++spotIndex < spots.Count)
+                    {
+                        pending = NavmeshIpc.Pathfind(player.Position, spots[spotIndex]);
+                        return false;
+                    }
+
+                    if (fallback != null)
+                    {
+                        // "If possible": every way to the patch crosses another plot, so take the first one anyway.
+                        Plugin.Log.Information($"No path to {patch.Name} stays on plot {house.Plot}; using one that leaves it.");
+                        NavmeshIpc.MoveTo(fallback);
+                        state = WalkState.Walking;
+                        return false;
+                    }
+
+                    state = WalkState.Plan; // nothing found at all: try again (counts as a try)
+                    return false;
+                }
+
+                case WalkState.Walking:
+                {
+                    // Stopped before getting there (blocked, interrupted...): plan again.
+                    if (!NavmeshIpc.IsMoving())
+                        state = WalkState.Plan;
+                    return false;
+                }
             }
 
-            lastRequest = now;
-            NavmeshIpc.MoveCloseTo(destination, WalkToRange);
             return false;
         });
+    }
+
+    /// <summary>
+    /// True if, once the path has stepped onto the plot, it never leaves it again.
+    /// The part before that (walking in from the street) doesn't count.
+    /// Plots are told apart by their nearest map marker (Garden.PlotAt), so this is a close approximation
+    /// of the plot's real boundary.
+    /// </summary>
+    private static bool StaysOnPlot(List<Vector3> path, int plotIndex)
+    {
+        var entered = false;
+        foreach (var point in path)
+        {
+            var onPlot = Garden.PlotAt(point) == plotIndex;
+            if (onPlot)
+                entered = true;
+            else if (entered)
+                return false;
+        }
+
+        return entered;
     }
 
     private enum BedState { Start, Interact, WaitMenu, WaitChat, Close }
@@ -164,6 +259,7 @@ internal static unsafe class ScanCropsAction
         var tries      = 0;
         (int Plot, ulong EntityId) current = default;
         DateTime? quietSince        = null;
+        var       firstBedDone      = false;
         var       lastDialogueClick = DateTime.MinValue;
 
         void SetState(BedState next)
@@ -287,6 +383,20 @@ internal static unsafe class ScanCropsAction
 
                 case BedState.Close:
                 {
+                    // First bed of the patch: leave the crop menu open until CropWatcher has read the patch number
+                    // from it ("8th Bed, 3rd Patch"). The status dialogue in front of it is still clicked away.
+                    if (!firstBedDone && patch.PatchNumber == 0)
+                    {
+                        if (now - stateSince < RegisterTimeout)
+                        {
+                            AdvanceDialogue(ref lastDialogueClick);
+                            return false;
+                        }
+
+                        Plugin.Log.Warning($"{patch.Name}: patch number wasn't read from the crop menu; carrying on.");
+                        firstBedDone = true; // don't wait again; the final check tries another pass
+                    }
+
                     // Click the status dialogue on, and close the Tend / Harvest menu if it's (still) open.
                     // Non-short-circuiting "|" so both are handled in the same frame.
                     var active = AdvanceDialogue(ref lastDialogueClick) | LogInAction.CloseOpenMenus() | LogInAction.IsBusy();
@@ -305,6 +415,7 @@ internal static unsafe class ScanCropsAction
                     if (now - quietSince < SettleTime)
                         return false;
 
+                    firstBedDone = true;
                     if (queue.Count == 0)
                         return true;
 
