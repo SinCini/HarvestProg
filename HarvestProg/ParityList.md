@@ -6,10 +6,10 @@ Feature checklist for the HarvestProg Dalamud plugin. Tick items off (`[x]`) as 
 
 ## 1. Enums / Static Data
 
-- [ ] **Seeds** — every seed available in FFXIV
-- [ ] **Spoil time** — how long each plant lasts before it spoils
-- [ ] **Soils** — every soil available in FFXIV
-- [ ] **Housing zones** — every housing zone, every plot and which house size they are
+- [x] **Seeds** — every seed available in FFXIV
+- [x] **Spoil time** — how long each plant lasts before it spoils
+- [x] **Soils** — every soil available in FFXIV
+- [x] **Housing zones** — every housing zone, every plot, and which house size each plot is
 
 ---
 
@@ -22,7 +22,7 @@ Character
 └── House (incl. shared estates and FC houses)
     └── Garden Patch
         └── Crop
-            ├── Plant stage (automatically)
+            ├── Plant stage (automatic)
             └── Last watered (timestamp)
 ```
 
@@ -34,25 +34,43 @@ Character
 
 ### 3.1 Main Window
 
+**Top-level buttons**
+
 - [x] **"Start Harvest"** button
-- [x] **Character list** — each character row has:
-  - [x] Toggle: include in rotation
-  - [x] Button: log in to this character
-  - [x] Button: per-character configuration
-| - [ ] Automatically adds the current character if they enters an estate they can use the housing menu in
-- [X] **House list** under each character (including shared estates and FC houses)
-| - [ ] House limited to 4 houses (1 FC, 1 Personal, 2 Shared estates)
-| - [ ] Automatically populates after a player is populated they can use the housing menu in (occurs once per house)
-- [X] **Garden patch list** under each house
-  - [X] Limited based on based on housing size (Small 1, Medium 2, Large 3)
-  - [X] Automatically populates all active garden plots that are found the created house  (step happens once per house)
-| - [ ] Remove Manual addition of Garden plots
-- [ ] **Crop grid** for each garden patch (layouts below)
-| - [ ] Automatically populates all the crops based on the active garden patch list created
-- [X] Per-plot toggles: **Harvest Locked** a locked plot can only be changed manually
-- [X] Per-plot Grid element: Shows Active Seed/Soil | Show if locked | Show timer of last time the plant was watered
-| - [X] Pre-plot Grid Element highlight: Colors outer ring of the ring depending on last watered state
-|   - [X] Green when healthy | yellow when wilting | red when withered
+- [ ] **"Abort Actions"** button
+  - [ ] Only appears while the plugin is executing a sequence of actions
+- [ ] Hide the **"Add current character"** button (keep the functionality behind it)
+  - [ ] The current character is added automatically, but only when they enter an estate where they can use the housing menu **and** it has valid garden patches
+
+**Character list** — each character row has:
+
+- [x] Toggle: include in rotation
+- [x] Button: log in to this character
+- [x] Button: per-character configuration
+  - [ ] Hide manual addition of houses / garden patches
+
+**House list** under each character (including shared estates and FC houses)
+
+- [ ] Button: **"Scan crops"**
+- [x] Limited to 4 houses: 1 FC, 1 personal, 2 shared estates
+- [x] Populated automatically when the character enters a house where they can use the housing menu (once per house)
+
+**Garden patch list** under each house
+
+- [x] Limited by house size: Small = 1, Medium = 2, Large = 3
+- [x] Populated automatically with every active garden patch found in the house (once per house)
+- [x] Manual addition of garden patches removed
+
+**Crop grid** for each garden patch (layouts below)
+
+- [x] Populated automatically with every crop in the active garden patch list
+- [x] Per-plot toggle: **Harvest Locked** — a locked plot can only be changed manually
+- [x] Per-plot grid cell shows: active seed / soil, whether it's locked, and time since last watered
+- [x] Per-plot outer ring is coloured by last-watered state:
+  - 🟢 Green — healthy
+  - 🟡 Yellow — wilting
+  - 🔴 Red — withered
+
 #### Garden patch layouts
 
 | Patch size | Grid | Layout |
@@ -61,26 +79,63 @@ Character
 | 6-plot bed | 2×3 | <pre>x x x<br>x x x</pre> |
 | 8-plot bed | 3×3, centre empty | <pre>x x x<br>x . x<br>x x x</pre> |
 
+---
+
 ### 3.2 Garden Patch Window
 
 - [x] Opens when a plot on the grid is clicked
-- [X] Shows **Harvest Locked**
-- [X] Crop state: Shows Crop's Current State
-| - [X] Not a dropdown menu since it needs to read the value of the plant itself
-- [X] Active Soil: Shows in-game icon of soil 
-- [X] Active Seeds: Show in-game icon of seed
+- [x] Shows **Harvest Locked**
+- [x] **Crop state** — shows the crop's current state
+  - [x] Not a dropdown, since the value is read from the plant itself
+- [ ] **Current Soil** — in-game icon of the soil in the plot *(formerly "Active soil")*
+  - [ ] View only, no interactivity
+- [ ] **Current Seed** — in-game icon of the seed in the plot *(formerly "Active seed")*
+  - [ ] View only, no interactivity
+- [ ] **Next Soil** — in-game icon of the soil to use next
+  - [ ] Stored for the next harvest
+  - [ ] Becomes **Current Soil** after the plant is harvested
+- [ ] **Next Seed** — in-game icon of the seed to plant next
+  - [ ] Stored for the next harvest
+  - [ ] Becomes **Current Seed** after the plant is harvested
+
 ---
-### 3.3 Item Picker Window (Used to pick Active seed/soil)
-- [x] Opens when you right-click active item icon
-| - [ ] Window header unnecesary
-| - [ ] Window doesn't open if applicable items aren't available
-| - [ ] Window opens above item being picked
-| - [ ] Window is locked to Garden patch window
-| - [X] Displays all the items available in the inventory
-| - [X] Displayed items are clickable and when shows the name of seeds when hovered over
-|   - [X] When displayed item is clicked, set selected item as active item
-|     - [X] Item Picker Window is closed after new item is selected
+
+### 3.3 Item Picker Window
+
+Used to pick a seed / soil.
+
+- [x] Opens when the item icon is right-clicked
+- [x] No window header
+- [x] Doesn't open if no applicable items are available
+- [x] Opens above the item being picked
+- [x] Locked to the Garden Patch window
+- [x] Displays every applicable item in the inventory
+- [x] Items are clickable, and show the item name on hover
+- [x] Clicking an item sets it as the selected item
+- [x] Closes after a new item is selected
+
+---
 
 ## 4. Actions Performed
 
-_TBD_
+### Dependencies
+
+The plugin requires both of these to be installed to function:
+
+| Plugin | What it does | Repository |
+|---|---|---|
+| **vNavmesh** | Navigation within a map — used to move to specific garden plots | https://github.com/awgil/ffxiv_navmesh |
+| **Lifestream** | Travel between data centres, worlds, instances and residential areas — visit another world, DC or house with a single command | https://github.com/NightmareXIV/Lifestream |
+
+- [ ] Declare a dependency on vNavmesh and Lifestream
+
+### Behaviour
+
+Actions run **sequentially** and can be cancelled at any time with the **"Abort Actions"** button.
+
+#### "Log in to character"
+
+1. [ ] Exit any open context menus
+2. [ ] Use Lifestream to log out of the current character and log in to the selected one
+
+- [ ] Abort automatically if the character is stuck in a context menu and can't open the log-out menu
