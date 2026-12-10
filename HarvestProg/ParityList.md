@@ -202,6 +202,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - [ ] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
 3. [ ] Interact with each plot on the garden patch
    - [ ] Ignore patches that are harvest locked and fully grown
+     - [ ] **Harvest Locked** plots are never harvested, replanted or removed; they're only fertilized and watered, and only while **not fully grown**. A fully grown locked plot is skipped entirely
    - [ ] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(added; same as Scan Crops)*
    - [ ] Click through the crop status dialogue, then read the crop menu to see which case applies *(added)*
    - If **not harvestable**:
@@ -222,6 +223,6 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 5. [ ] When all houses are finished, log into the next character on the list
    - [ ] Reuse **Log in to character** (Lifestream) *(added)*
 6. [ ] Wait for log-in and repeat starting from 1
-7. [ ] After the last character, print a summary in chat: plots harvested / replanted / watered, and anything skipped and why *(added)*
+7. [ ] After the last character, print a summary in summary window: plots harvested / replanted / watered, and anything skipped and why *(added)*
 
 - [ ] "Abort Actions" stops the run at any point *(added; same as the other actions)*
