@@ -83,6 +83,39 @@ internal static class NavmeshIpc
         => (nearestPoint ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>(Prefix + "Query.Mesh.NearestPoint"))
             .InvokeFunc(p, halfXZ, halfY);
 
+    private static ICallGateSubscriber<bool>? rebuild;
+
+    /// <summary>
+    /// Throws away the current zone's navmesh and builds it again from the game's collision data (what the
+    /// "Rebuild" button in /vnav does). Fixes paths through fences and other leftovers of a stale mesh.
+    /// IsReady() is false until the build has finished, which can take a while.
+    ///
+    /// "Nav.Rebuild" is a function returning bool in current vNavmesh builds; older ones registered it as an
+    /// action. If neither works, the "/vnav rebuild" chat command is used. False if nothing worked.
+    /// </summary>
+    public static bool Rebuild()
+    {
+        rebuild ??= Plugin.PluginInterface.GetIpcSubscriber<bool>(Prefix + "Nav.Rebuild");
+        try
+        {
+            rebuild.InvokeFunc();
+            return true;
+        }
+        catch (System.Exception funcError)
+        {
+            try
+            {
+                rebuild.InvokeAction();
+                return true;
+            }
+            catch (System.Exception actionError)
+            {
+                Plugin.Log.Warning($"vnavmesh.Nav.Rebuild failed ({funcError.Message} / {actionError.Message}); trying /vnav rebuild.");
+                return Plugin.CommandManager.ProcessCommand("/vnav rebuild");
+            }
+        }
+    }
+
     /// <summary>Stops walking.</summary>
     public static void Stop()
         => (stop ??= Plugin.PluginInterface.GetIpcSubscriber<object>(Prefix + "Path.Stop")).InvokeAction();
