@@ -158,13 +158,15 @@ public sealed class Plugin : IDalamudPlugin
         LogInAction.Enqueue(Actions, character);
     }
 
-    // "Abort Actions" also stops Lifestream if it's in the middle of logging in for us.
+    // "Abort Actions" also stops Lifestream (logging in) and vNavmesh (walking) if they're working for us.
     private void OnActionsAborted()
     {
         try
         {
             if (LifestreamIpc.IsAvailable && LifestreamIpc.IsBusy())
                 LifestreamIpc.Abort();
+            if (NavmeshIpc.IsAvailable && NavmeshIpc.IsMoving())
+                NavmeshIpc.Stop();
         }
         catch (System.Exception ex)
         {
@@ -172,9 +174,15 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    // TODO: "Actions Performed": walk to each crop in the house (vNavmesh) and interact with it,
-    // so CropWatcher reads its state. For now this only reports what it would do.
+    /// <summary>Walks to every garden patch of the house that isn't registered yet and checks each bed.</summary>
     public void ScanCrops(CharacterEntry character, HouseEntry house)
-        => ChatGui.Print($"[HarvestProg] Scan crops isn't implemented yet. It would check "
-          + $"{house.Patches.Sum(p => p.Plots.Count)} crop(s) at {house.DisplayName()}.");
+    {
+        if (WhyActionsCantStart() is { } reason)
+        {
+            ChatGui.PrintError($"[HarvestProg] {reason}");
+            return;
+        }
+
+        ScanCropsAction.Enqueue(Actions, Configuration, character, house);
+    }
 }

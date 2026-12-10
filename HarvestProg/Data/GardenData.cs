@@ -63,6 +63,10 @@ public class HouseEntry
     public bool CanAddPatch()
         => Patches.Count < Size.MaxGardenPatches();
 
+    /// <summary>True when some detected patch still needs "Scan crops".</summary>
+    public bool NeedsCropScan()
+        => Patches.Any(p => p.AutoDetected && !p.IsFullyRegistered());
+
     public bool IsAt(string district, int ward, int plot)
         => District == district && Ward == ward && Plot == plot;
 
@@ -85,6 +89,13 @@ public class GardenPatch
 
     public bool IsAt(System.Numerics.Vector3 position)
         => AutoDetected && MathF.Abs(position.X - X) < 0.5f && MathF.Abs(position.Z - Z) < 0.5f;
+
+    /// <summary>
+    /// "Registered": the game's patch number is known and every bed has been interacted with at least once,
+    /// so each plot knows what's planted in it (or that it's empty).
+    /// </summary>
+    public bool IsFullyRegistered()
+        => PatchNumber != 0 && Plots.Count == Size.PlotCount() && Plots.All(p => p.LastChecked != null);
 
     // Left empty on purpose: if this started with items, Newtonsoft would add the saved
     // plots on top of them when loading. EnsurePlotCount() fills it in instead.

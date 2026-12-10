@@ -52,7 +52,7 @@ Character
 **House list** under each character (including shared estates and FC houses)
 
 - [x] Button: **"Scan crops"**
-  - [ ] Walks to and checks every crop in the house *(needs Actions Performed — the button is a placeholder for now)*
+  - [x] Walks to and checks every crop in the house *(see "Scan Crops" under Actions Performed)*
 - [x] Limited to 4 houses: 1 FC, 1 personal, 2 shared estates
 - [x] Populated automatically when the character enters a house where they can use the housing menu (once per house)
 
@@ -153,10 +153,13 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 
 #### "Scan Crops"
 
-- [ ] Only appears when Garden patches aren't registered and plants aren't assigned to plots 
-1. [ ] Path towards unregistered gardening patch using vnamesh
-2. [ ] Interact with each plot on gardening patch to fully assign plants
-3. [ ] Repeat until all garden patches are fully registered
+- [x] Only appears when garden patches aren't registered and plants aren't assigned to plots
+  - A patch is **registered** once its in-game patch number is known and every bed has been interacted with at least once
+- [x] Requires being logged in to that character, in the house's ward (otherwise aborts with a HOW TO FIX line)
 
+1. [x] Path towards each unregistered garden patch using vNavmesh
+2. [x] Interact with each bed on the garden patch to fully assign plants (empty beds are recorded as empty)
+3. [x] Repeat until all garden patches are fully registered (2 passes, then abort with a HOW TO FIX line)
 
+- [x] "Abort Actions" also stops vNavmesh's walking
 

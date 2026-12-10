@@ -153,11 +153,12 @@ internal static unsafe class LogInAction
         });
     }
 
-    private static bool IsBusy()
+    /// <summary>True while the game won't let the character do anything else (menu, event, cast, zoning...).</summary>
+    internal static bool IsBusy()
         => BusyConditions.Any(flag => Plugin.Condition[flag]);
 
     /// <summary>Closes every visible menu from MenusToClose. Returns true if any was open.</summary>
-    private static bool CloseOpenMenus()
+    internal static bool CloseOpenMenus()
     {
         var menus = Plugin.Condition[ConditionFlag.OccupiedSummoningBell]
             ? MenusToClose.Concat(SummoningBellMenus)
