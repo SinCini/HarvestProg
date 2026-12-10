@@ -141,3 +141,22 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 3. [x] Wait until the selected character is logged in
 
 - [x] Abort automatically if the character is stuck in a context menu and can't open the log-out menu
+- [x] Leave the summoning bell (closes the retainer windows) before logging out
+- [x] Stop AutoRetainer's current task first; abort if its Multi Mode is on
+
+> [!WARNING]
+> **Stuck at a summoning bell? (also affects AutoRetainer)**
+> If "Log in to character" aborts with *"stuck at a summoning bell"*, chat prints a red **HOW TO FIX** line. The fix:
+> 1. Press **Esc** until the retainer list is closed, and step away from the summoning bell.
+> 2. If **AutoRetainer** is enabled, open `/autoretainer` and turn off **Multi Mode** (and auto-opening the bell). Otherwise it re-opens the bell straight away.
+> 3. Click **log in** again.
+
+#### "Scan Crops"
+
+- [ ] Only appears when Garden patches aren't registered and plants aren't assigned to plots 
+1. [ ] Path towards unregistered gardening patch using vnamesh
+2. [ ] Interact with each plot on gardening patch to fully assign plants
+3. [ ] Repeat until all garden patches are fully registered
+
+
+

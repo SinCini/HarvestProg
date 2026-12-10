@@ -8,8 +8,9 @@ namespace HarvestProg.Internal;
 
 /// <summary>
 /// "Log in to character" from the parity list, as ActionRunner steps:
-///   1. Close any open menus, so the log-out menu can come up.
-///      If the character is still busy after a while, everything is aborted.
+///   1. Close any open menus (including the summoning bell's retainer windows), so the log-out menu can come up.
+///      AutoRetainer's current task is stopped first, and Multi Mode being on aborts straight away.
+///      If the character is still busy after a while, everything is aborted with a "HOW TO FIX" line in chat.
 ///   2. Ask Lifestream to log out and log in to the selected character.
 ///   3. Wait until that character is logged in.
 /// </summary>
@@ -29,6 +30,32 @@ internal static unsafe class LogInAction
         "ContextMenu",      // right-click menus
         "HousingGardening", // the seed / soil picker when planting
     };
+
+    // Extra windows closed only while at a summoning bell (ConditionFlag.OccupiedSummoningBell).
+    // Inner windows are listed first; RetainerList last, since closing it is what ends the bell.
+    private static readonly string[] SummoningBellMenus =
+    {
+        "RetainerSellList",       // a retainer's market listings
+        "RetainerSell",           // price-setting window
+        "InventoryRetainer",      // a retainer's inventory
+        "InventoryRetainerLarge",
+        "RetainerTaskAsk",        // venture confirmation
+        "RetainerTaskList",       // venture list
+        "RetainerTaskResult",     // venture result
+        "Bank",                   // retainer gil
+        "Talk",                   // a retainer's speech bubble when dismissed (only closed here, never in quests)
+        "RetainerList",           // the bell's retainer list
+    };
+
+    // ⚠ SUMMONING BELL / AUTORETAINER - shown in chat when the log-in gets stuck at a bell.
+    private const string SummoningBellFix =
+        "Press Esc until the retainer list is closed, step away from the summoning bell, then click log in again. "
+      + "If AutoRetainer is enabled, turn off its Multi Mode / auto-open of the bell first (/autoretainer), "
+      + "otherwise it re-opens the bell straight away.";
+
+    private const string AutoRetainerMultiModeFix =
+        "Turn off AutoRetainer's Multi Mode (/autoretainer), then click log in again. "
+      + "Multi Mode logs characters in and out by itself and would fight with HarvestProg.";
 
     // While any of these is set the game won't open the log-out menu.
     private static readonly ConditionFlag[] BusyConditions =
@@ -56,14 +83,37 @@ internal static unsafe class LogInAction
         DateTime? closeStarted = null;
         runner.Enqueue("Closing open menus", () =>
         {
-            closeStarted ??= DateTime.UtcNow;
+            // First frame only: AutoRetainer would re-open the summoning bell as fast as we close it.
+            if (closeStarted == null)
+            {
+                closeStarted = DateTime.UtcNow;
+
+                if (AutoRetainerIpc.IsMultiModeOn())
+                {
+                    runner.Abort("AutoRetainer's Multi Mode is on.", AutoRetainerMultiModeFix);
+                    return false;
+                }
+
+                if (AutoRetainerIpc.IsBusy())
+                {
+                    // Only stops what it's doing right now; none of its settings are changed.
+                    AutoRetainerIpc.AbortAllTasks();
+                    Plugin.ChatGui.Print("[HarvestProg] Stopped AutoRetainer's current task so the character can log out.");
+                }
+            }
 
             var anyOpen = CloseOpenMenus();
             if (!anyOpen && !IsBusy())
                 return true;
 
             if (DateTime.UtcNow - closeStarted > CloseMenusTimeout)
-                runner.Abort("the character is stuck in a menu, so the log-out menu can't be opened.");
+            {
+                if (Plugin.Condition[ConditionFlag.OccupiedSummoningBell])
+                    runner.Abort("the character is stuck at a summoning bell, so the log-out menu can't be opened.", SummoningBellFix);
+                else
+                    runner.Abort("the character is stuck in a menu, so the log-out menu can't be opened.",
+                        "Close any open menus or conversations (Esc), then click log in again.");
+            }
             return false;
         });
 
@@ -109,8 +159,12 @@ internal static unsafe class LogInAction
     /// <summary>Closes every visible menu from MenusToClose. Returns true if any was open.</summary>
     private static bool CloseOpenMenus()
     {
+        var menus = Plugin.Condition[ConditionFlag.OccupiedSummoningBell]
+            ? MenusToClose.Concat(SummoningBellMenus)
+            : MenusToClose;
+
         var anyOpen = false;
-        foreach (var addonName in MenusToClose)
+        foreach (var addonName in menus)
         {
             // The generic GetAddonByName<T> gives the game's own struct pointer (null if it doesn't exist).
             var addon = Plugin.GameGui.GetAddonByName<AtkUnitBase>(addonName);

@@ -40,14 +40,19 @@ internal sealed class ActionRunner : IDisposable
     /// <summary>Raised after Abort(), so work handed to other plugins (e.g. Lifestream) can be stopped too.</summary>
     public event Action? Aborted;
 
-    /// <summary>Stops everything that's queued. reason is printed to chat.</summary>
-    public void Abort(string reason)
+    /// <summary>
+    /// Stops everything that's queued. reason is printed to chat as an error;
+    /// howToFix, if given, is printed on its own line after it so the user can't miss it.
+    /// </summary>
+    public void Abort(string reason, string? howToFix = null)
     {
         if (!IsRunning)
             return;
 
         steps.Clear();
-        Plugin.ChatGui.Print($"[HarvestProg] Actions aborted: {reason}");
+        Plugin.ChatGui.PrintError($"[HarvestProg] Actions aborted: {reason}");
+        if (howToFix != null)
+            Plugin.ChatGui.PrintError($"[HarvestProg] HOW TO FIX: {howToFix}");
         Aborted?.Invoke();
     }
 
