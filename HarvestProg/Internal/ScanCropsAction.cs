@@ -33,10 +33,16 @@ internal static unsafe class ScanCropsAction
     private static readonly TimeSpan MenuTimeout      = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ChatWait         = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan CloseTimeout     = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan SettleTime       = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan DialogueClickGap = TimeSpan.FromMilliseconds(250);
 
     // An interaction with a bed opens one of these.
     private const string CropMenu     = "SelectString";     // crop menu: Tend / Harvest / Remove / Quit ...
     private const string PlantingMenu = "HousingGardening"; // seed / soil picker, for an empty bed
+
+    // "Thavnairian Onion / This crop is ready to be harvested.": the game's dialogue window, the same one
+    // NPCs talk in. It has to be clicked on; it's only clicked while a scan is at a bed, never otherwise.
+    private const string StatusDialogue = "Talk";
 
     public static void Enqueue(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, int pass = 1)
     {
@@ -157,6 +163,8 @@ internal static unsafe class ScanCropsAction
         var queue      = new Queue<(int Plot, ulong EntityId)>();
         var tries      = 0;
         (int Plot, ulong EntityId) current = default;
+        DateTime? quietSince        = null;
+        var       lastDialogueClick = DateTime.MinValue;
 
         void SetState(BedState next)
         {
@@ -206,9 +214,10 @@ internal static unsafe class ScanCropsAction
 
                 case BedState.Interact:
                 {
-                    // Wait until the previous menu is really gone.
+                    // Wait until the previous menu / dialogue is really gone.
                     if (LogInAction.IsBusy())
                     {
+                        AdvanceDialogue(ref lastDialogueClick);
                         LogInAction.CloseOpenMenus();
                         return false;
                     }
@@ -230,7 +239,8 @@ internal static unsafe class ScanCropsAction
 
                 case BedState.WaitMenu:
                 {
-                    if (IsVisible(CropMenu) || IsVisible(PlantingMenu))
+                    // The crop status dialogue can come before the Tend / Harvest menu; either means the bed responded.
+                    if (IsVisible(CropMenu) || IsVisible(PlantingMenu) || IsVisible(StatusDialogue))
                     {
                         SetState(BedState.WaitChat);
                         return false;
@@ -270,20 +280,30 @@ internal static unsafe class ScanCropsAction
                     }
                     config.Save();
 
-                    LogInAction.CloseOpenMenus();
                     SetState(BedState.Close);
+                    quietSince = null;
                     return false;
                 }
 
                 case BedState.Close:
                 {
-                    if (LogInAction.CloseOpenMenus() || LogInAction.IsBusy())
+                    // Click the status dialogue on, and close the Tend / Harvest menu if it's (still) open.
+                    // Non-short-circuiting "|" so both are handled in the same frame.
+                    var active = AdvanceDialogue(ref lastDialogueClick) | LogInAction.CloseOpenMenus() | LogInAction.IsBusy();
+                    if (active)
                     {
+                        quietSince = null;
                         if (now - stateSince > CloseTimeout)
-                            runner.Abort($"the menu of bed {current.Plot + 1} won't close.",
-                                "Close any open menus (Esc), then click Scan crops again.");
+                            runner.Abort($"the menu or dialogue of bed {current.Plot + 1} won't close.",
+                                "Close any open menus or dialogue (Esc / click), then click Scan crops again.");
                         return false;
                     }
+
+                    // The menu can open a moment after the dialogue is clicked away, so only move on
+                    // once nothing has been open for a short while.
+                    quietSince ??= now;
+                    if (now - quietSince < SettleTime)
+                        return false;
 
                     if (queue.Count == 0)
                         return true;
@@ -297,6 +317,34 @@ internal static unsafe class ScanCropsAction
 
             return false;
         });
+    }
+
+    /// <summary>
+    /// If the status dialogue is open, clicks it on (at most every DialogueClickGap, so a click isn't sent
+    /// every frame). Returns true while it's open.
+    ///
+    /// A dialogue can't be closed like a menu; it's advanced by clicking it. To click it we hand the window
+    /// a fake mouse-click event, like the game does for a real click (and like TextAdvance does).
+    /// </summary>
+    private static bool AdvanceDialogue(ref DateTime lastClick)
+    {
+        var addon = Plugin.GameGui.GetAddonByName<AtkUnitBase>(StatusDialogue);
+        if (addon == null || !addon->IsVisible)
+            return false;
+
+        var now = DateTime.UtcNow;
+        if (now - lastClick < DialogueClickGap)
+            return true;
+        lastClick = now;
+
+        var evt = new AtkEvent
+        {
+            Listener = (AtkEventListener*)addon,
+            Target   = &AtkStage.Instance()->AtkEventTarget,
+        };
+        var data = new AtkEventData();
+        addon->ReceiveEvent(AtkEventType.MouseClick, 0, &evt, &data);
+        return true;
     }
 
     private static bool IsVisible(string addonName)

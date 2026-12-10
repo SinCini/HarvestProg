@@ -162,22 +162,4 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 3. [x] Repeat until all garden patches are fully registered (2 passes, then abort with a HOW TO FIX line)
 
 - [x] "Abort Actions" also stops vNavmesh's walking
-- [ ] Click through the crop status dialogue after each bed (see the known issue below)
-
-> [!WARNING]
-> **Known issue: Scan crops gets stuck on the crop status dialogue**
-> Interacting with a bed shows a dialogue box with the crop's name and status, e.g.
-> *"Thavnairian Onion — This crop is ready to be harvested."*
-> The scan stops there and doesn't move on to the next bed. *(The Tend / Harvest / Remove / Quit menu is **not** the problem: the scan closes that one fine.)*
->
-> **Likely cause:** that dialogue is the game's speech-bubble window (`Talk`, the same kind used for NPC dialogue). It has to be **clicked to advance**; it can't be closed like a menu. The scan's close list (`LogInAction.MenusToClose`) doesn't include `Talk`, because it's deliberately only closed at a summoning bell (so quest dialogue is never touched). So the character stays "occupied" (`ConditionFlag.OccupiedInEvent`) and the scan waits until it times out.
->
-> **Planned fix** (in `ScanCropsAction.cs`):
-> 1. In the `WaitMenu` step, also accept the `Talk` window as "the bed responded", since it can appear before the Tend / Harvest menu.
-> 2. While the scan is at a bed, and only then, advance the `Talk` window the way a click does: send it a mouse-click event (`AtkUnitBase.ReceiveEvent` with `AtkEventType.MouseClick`), which is how dialogue-skipping plugins such as TextAdvance do it. Repeat until it's gone.
-> 3. Wait for CropWatcher to read the crop line first: the status text in the dialogue is the same "<crop name> / <status>" message it already listens for in chat.
-> 4. Then close the Tend / Harvest menu as it does now.
-> 5. Confirm with `/harvestprog debug` ("Menus opened") that the dialogue's window name really is `Talk` before relying on it.
->
-> **Workaround until then:** when it stops at a bed, click the dialogue box yourself and the scan carries on with the next bed. If it has already aborted, run Scan crops again: beds already checked are skipped.
-
+- [x] Clicks through the crop status dialogue ("<crop> — This crop is ready to be harvested.") after each bed
