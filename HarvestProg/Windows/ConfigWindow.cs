@@ -18,7 +18,7 @@ public class ConfigWindow : Window, IDisposable
         Flags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar |
                 ImGuiWindowFlags.NoScrollWithMouse;
 
-        Size = new Vector2(460, 175);
+        Size = new Vector2(460, 225);
         SizeCondition = ImGuiCond.Always;
 
         configuration = plugin.Configuration;
@@ -56,6 +56,19 @@ public class ConfigWindow : Window, IDisposable
             configuration.IsConfigWindowMovable = movable;
             configuration.Save();
         }
+
+        ImGui.Separator();
+        ImGui.TextDisabled("Scan crops");
+        var rebuild = configuration.RebuildNavmeshOnScan;
+        if (ImGui.Checkbox("Rebuild the navmesh before walking", ref rebuild))
+        {
+            configuration.RebuildNavmeshOnScan = rebuild;
+            configuration.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("vNavmesh's saved navmesh for a housing ward can be stale and send paths through fences.\n"
+                           + "On: Scan crops rebuilds it first (can take a minute).\n"
+                           + "Off: walks with the navmesh vNavmesh already has, and never rebuilds it.");
 
         // Which build is loaded: compare "Latest change" with the newest commit (git log -1) after rebuilding.
         ImGui.Separator();

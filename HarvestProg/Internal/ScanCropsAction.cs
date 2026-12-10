@@ -62,8 +62,9 @@ internal static unsafe class ScanCropsAction
 
     public static void Enqueue(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, int pass = 1)
     {
+        // Rebuilding turned off in the config window: count it as done, so the walk's fallback rebuild is skipped too.
         if (pass == 1)
-            navmeshRebuilt = false;
+            navmeshRebuilt = !config.RebuildNavmeshOnScan;
 
         runner.Enqueue("Checking location", () =>
         {
@@ -75,7 +76,7 @@ internal static unsafe class ScanCropsAction
             return false;
         });
 
-        if (pass == 1)
+        if (pass == 1 && config.RebuildNavmeshOnScan)
             EnqueueRebuild(runner);
 
         foreach (var patch in house.Patches.Where(p => p.AutoDetected && !p.IsFullyRegistered()))
