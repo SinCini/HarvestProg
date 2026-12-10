@@ -44,6 +44,8 @@ Character
 
 **Character list** — each character row has:
 
+- [x] Highlight current character name *(the logged-in character's name is drawn in light blue)*
+- [x] Change background panel of the character name to most urgent last-watered state color but with 50% opacity *(worst of any of their crops: red withered > yellow wilting > green healthy; no panel until a crop has watering data; hover the name to see it)*
 - [x] Toggle: include in rotation
 - [x] Button: log in to this character
 - [x] Button: per-character configuration
@@ -179,3 +181,17 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 
 - [x] "Abort Actions" also stops vNavmesh's walking
 - [x] Clicks through the crop status dialogue ("<crop> — This crop is ready to be harvested.") after each bed
+
+#### "Start Harvest"
+1. [ ] Teleports to the first house on the housing list of current character
+2. [ ] Paths towards registered garden patches using vnavmesh
+3. [ ] Interact with each plot on the garden patch
+    - [ ] Ignore patches that are harvest locked and fully grown
+    - if Not Harvestable
+      - [ ] Fertilize and Water each plot
+    - If Harvestaqble
+      -[ ] Harvest
+      - [ ] Replant with current seed/soil then Fertilize and water
+4. Repeat for the next house on the list
+5. When all houses are finished log into the next character on the list
+6. Wait for log-in and repeat starting from 1

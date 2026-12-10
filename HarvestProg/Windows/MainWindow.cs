@@ -24,6 +24,7 @@ public class MainWindow : Window, IDisposable
     private static readonly Vector4 HealthyColor  = new(0.30f, 0.85f, 0.30f, 1f);
     private static readonly Vector4 WiltingColor  = new(0.95f, 0.85f, 0.20f, 1f);
     private static readonly Vector4 WitheredColor = new(0.90f, 0.25f, 0.25f, 1f);
+    private static readonly Vector4 CurrentCharacterColor = new(0.40f, 0.80f, 1.00f, 1f); // logged-in character's name
 
     private readonly Plugin        plugin;
     private readonly Configuration config;
@@ -166,7 +167,31 @@ public class MainWindow : Window, IDisposable
         DrawCharacterConfigPopup(character);
 
         ImGui.SameLine();
-        using var node = ImRaii.TreeNode(character.DisplayName());
+        var label     = character.DisplayName();
+        var isCurrent = Garden.CurrentCharacter(config) == character;
+
+        // Panel behind the name, in the colour of the most urgent watering state of any of the character's crops,
+        // at 50% opacity. Drawn before the tree node so it ends up underneath the name.
+        // Size: the tree arrow + the name, one frame (button row) high.
+        var urgent = MostUrgentHealth(character, DateTime.UtcNow);
+        if (urgent != PlotHealth.Unknown)
+        {
+            var min = ImGui.GetCursorScreenPos();
+            var max = min + new Vector2(
+                ImGui.GetTreeNodeToLabelSpacing() + ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X,
+                ImGui.GetFrameHeight());
+            ImGui.GetWindowDrawList().AddRectFilled(min, max,
+                ImGui.GetColorU32(HealthColor(urgent) with { W = 0.5f }), ImGui.GetStyle().FrameRounding);
+        }
+
+        // The character that's logged in right now: its name in the highlight colour.
+        // The colour is popped again right after the name, so what's inside the node keeps the normal colour.
+        var color = ImRaii.PushColor(ImGuiCol.Text, CurrentCharacterColor, isCurrent);
+        using var node = ImRaii.TreeNode(label);
+        color.Dispose();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip((isCurrent ? "Logged in right now\n" : string.Empty)
+                           + (urgent == PlotHealth.Unknown ? "No watering data yet" : $"Most urgent crop: {urgent}"));
         if (!node.Success)
             return;
 
@@ -175,6 +200,25 @@ public class MainWindow : Window, IDisposable
 
         for (var h = 0; h < character.Houses.Count; ++h)
             DrawHouse(character, character.Houses[h], h);
+    }
+
+    /// <summary>
+    /// The worst watering state of any crop of the character (Withered > Wilting > Healthy);
+    /// Unknown if none of its crops has a seed and a watering time yet.
+    /// </summary>
+    private static PlotHealth MostUrgentHealth(CharacterEntry character, DateTime nowUtc)
+    {
+        var worst = PlotHealth.Unknown;
+        foreach (var house in character.Houses)
+            foreach (var patch in house.Patches)
+                foreach (var plot in patch.Plots)
+                {
+                    var health = plot.Health(nowUtc);
+                    if (health > worst)
+                        worst = health;
+                }
+
+        return worst;
     }
 
     private void DrawCharacterConfigPopup(CharacterEntry character)
