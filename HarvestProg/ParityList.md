@@ -223,6 +223,8 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 5. [ ] When all houses are finished, log into the next character on the list
    - [ ] Reuse **Log in to character** (Lifestream) *(added)*
 6. [ ] Wait for log-in and repeat starting from 1
-7. [ ] After the last character, print a summary in summary window: plots harvested / replanted / watered, and anything skipped and why *(added)*
+7. [ ] After the last character, show a recap of the run *(added)*:
+   - [ ] In a new **summary window**: plots harvested / replanted / fertilized / watered (per character and house), and anything skipped and why (locked and fully grown, missing seeds / soil / Fishmeal, unregistered patches, inventory full)
+   - [ ] As a chat message: the totals, plus how many plots were skipped
 
 - [ ] "Abort Actions" stops the run at any point *(added; same as the other actions)*
