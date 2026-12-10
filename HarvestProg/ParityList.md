@@ -134,6 +134,12 @@ The plugin requires both of these to be installed to function:
 
 Actions run **sequentially** and can be cancelled at any time with the **"Abort Actions"** button.
 
+**Every action that paths somewhere and then interacts** must catch the game's *"Unable to execute action from this location"* error and path closer to the thing it's interacting with, then try again:
+
+- [x] Shared error detection: `InteractionErrors` watches chat and the red on-screen error text, in any client language
+- [x] Shared "path closer" helper: `Approach` walks with vNavmesh to 2 → 1.2 → 0.6 yalms from the target, then gives up so the action can abort with a HOW TO FIX line
+- [x] Used by: **Scan Crops**
+
 #### "Log in to character"
 
 1. [x] Exit any open context menus
@@ -161,6 +167,7 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
    - [x] Restrict pathing to stay within the estate plot's boundaries (if possible) *(tries 8 spots around the patch and takes the first path that doesn't leave the plot once on it; otherwise uses the first path found)*
 2. [x] Interact with each bed on the garden patch to fully assign plants (empty beds are recorded as empty)
    - [x] On the first bed of each patch, let the game show the crop menu so the patch number ("8th Bed, 3rd Patch") is read and the patch registered *(waits up to 5 s before closing it)*
+   - [x] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(walks to 2 → 1.2 → 0.6 yalms from the bed, then aborts with a HOW TO FIX line)*
 3. [x] Repeat until all garden patches are fully registered (2 passes, then abort with a HOW TO FIX line)
 
 - [x] "Abort Actions" also stops vNavmesh's walking

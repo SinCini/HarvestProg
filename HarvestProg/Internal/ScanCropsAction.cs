@@ -249,7 +249,7 @@ internal static unsafe class ScanCropsAction
         return entered;
     }
 
-    private enum BedState { Start, Interact, WaitMenu, WaitChat, Close }
+    private enum BedState { Start, Interact, WaitMenu, ApproachCloser, WaitChat, Close }
 
     private static void EnqueueBeds(ActionRunner runner, Configuration config, GardenPatch patch)
     {
@@ -261,6 +261,7 @@ internal static unsafe class ScanCropsAction
         DateTime? quietSince        = null;
         var       firstBedDone      = false;
         var       lastDialogueClick = DateTime.MinValue;
+        var       approach          = new Approach(); // walks closer on "Unable to execute action from this location"
 
         void SetState(BedState next)
         {
@@ -270,6 +271,7 @@ internal static unsafe class ScanCropsAction
 
         // One step that works through all the patch's beds, as a small state machine:
         // Interact -> WaitMenu -> WaitChat -> Close -> Interact (next bed) ...
+        //                 \-> ApproachCloser -> Interact   (when the game says it's out of reach)
         runner.Enqueue($"Checking the beds of {patch.Name}", () =>
         {
             var now = DateTime.UtcNow;
@@ -335,6 +337,22 @@ internal static unsafe class ScanCropsAction
 
                 case BedState.WaitMenu:
                 {
+                    // "Unable to execute action from this location": walk closer to this bed and try again.
+                    if (InteractionErrors.TooFarSince(stateSince))
+                    {
+                        var bed = Plugin.ObjectTable.FirstOrDefault(o => o.EntityId == current.EntityId);
+                        if (bed == null || !approach.Start(bed.Position))
+                        {
+                            runner.Abort($"bed {current.Plot + 1} of {patch.Name} is still out of reach after walking closer {approach.Attempts} time(s).",
+                                "Walk right up to the garden patch (nothing in the way), then click Scan crops again.");
+                            return false;
+                        }
+
+                        Plugin.Log.Information($"{patch.Name} bed {current.Plot + 1}: out of reach, walking closer (try {approach.Attempts}).");
+                        SetState(BedState.ApproachCloser);
+                        return false;
+                    }
+
                     // The crop status dialogue can come before the Tend / Harvest menu; either means the bed responded.
                     if (IsVisible(CropMenu) || IsVisible(PlantingMenu) || IsVisible(StatusDialogue))
                     {
@@ -353,6 +371,16 @@ internal static unsafe class ScanCropsAction
                         runner.Abort($"bed {current.Plot + 1} of {patch.Name} didn't respond.",
                             "Move closer to the garden patch (or out of the way of furniture), then click Scan crops again.");
                     }
+                    return false;
+                }
+
+                case BedState.ApproachCloser:
+                {
+                    // Walking closer doesn't count as a failed try; interact again once there.
+                    if (approach.IsMoving())
+                        return false;
+
+                    SetState(BedState.Interact);
                     return false;
                 }
 
@@ -421,6 +449,7 @@ internal static unsafe class ScanCropsAction
 
                     current = queue.Dequeue();
                     tries   = 0;
+                    approach.Reset();
                     SetState(BedState.Interact);
                     return false;
                 }

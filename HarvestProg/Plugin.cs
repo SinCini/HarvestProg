@@ -27,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
+    [PluginService] internal static IToastGui ToastGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/harvestprog";
@@ -42,6 +43,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly HousingWatcher housingWatcher;
     private readonly GardenScanner  gardenScanner;
     private readonly CropWatcher    cropWatcher;
+    private readonly InteractionErrors interactionErrors;
 
     /// <summary>Runs automated actions one at a time; "Abort Actions" stops it.</summary>
     internal ActionRunner Actions { get; }
@@ -68,6 +70,8 @@ public sealed class Plugin : IDalamudPlugin
         gardenScanner = new GardenScanner(this);
         // Reads a crop's state when you interact with it.
         cropWatcher = new CropWatcher(this);
+        // Notices "Unable to execute action from this location", so walking actions can move closer.
+        interactionErrors = new InteractionErrors();
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -100,6 +104,7 @@ public sealed class Plugin : IDalamudPlugin
         housingWatcher.Dispose();
         gardenScanner.Dispose();
         cropWatcher.Dispose();
+        interactionErrors.Dispose();
         Actions.Aborted -= OnActionsAborted;
         Actions.Dispose();
 
