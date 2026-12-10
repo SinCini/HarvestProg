@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarvestProg.Enums;
+
+namespace HarvestProg.Data;
+
+// Everything here is saved inside the plugin's configuration file
+// (%APPDATA%\XIVLauncher\pluginConfigs\HarvestProg.json).
+// Dalamud serializes it with Newtonsoft.Json, so every public property with a getter and setter is stored.
+//
+// Nesting, matching the parity list:
+//   CharacterEntry -> HouseEntry -> GardenPatch -> CropPlot
+
+public enum PlantStage : byte
+{
+    Empty,
+    Growing,
+    Ripe,
+    Withered,
+}
+
+public class CharacterEntry
+{
+    /// <summary>Unique id of the character, from IPlayerState.ContentId.</summary>
+    public ulong ContentId { get; set; }
+
+    public string Name  { get; set; } = string.Empty;
+    public string World { get; set; } = string.Empty;
+
+    /// <summary>Whether "Start Harvest" should visit this character.</summary>
+    public bool InRotation { get; set; } = true;
+
+    public List<HouseEntry> Houses { get; set; } = new();
+
+    public string DisplayName()
+        => $"{Name} @ {World}";
+
+    /// <summary>At most 1 FC house, 1 personal house and 2 shared estates.</summary>
+    public bool CanAddHouse(HouseType type)
+        => Houses.Count(h => h.Type == type) < type.MaxCount();
+}
+
+public class HouseEntry
+{
+    public string    Name     { get; set; } = "New House";
+    public HouseType Type     { get; set; } = HouseType.Personal;
+    public string    District { get; set; } = HousingDistricts.All[0].Name;
+    public int       Ward     { get; set; } = 1;
+    public int       Plot     { get; set; } = 1;
+    public PlotSize  Size     { get; set; } = PlotSize.Cottage;
+
+    public List<GardenPatch> Patches { get; set; } = new();
+
+    /// <summary>Set once the yard has been scanned for garden patches, so it only happens once.</summary>
+    public bool PatchesDetected { get; set; }
+
+    /// <summary>Detected patches first by their in-game number, then any without one.</summary>
+    public void SortPatches()
+        => Patches.Sort((a, b) => (a.PatchNumber == 0 ? int.MaxValue : a.PatchNumber)
+            .CompareTo(b.PatchNumber == 0 ? int.MaxValue : b.PatchNumber));
+
+    public bool CanAddPatch()
+        => Patches.Count < Size.MaxGardenPatches();
+
+    public bool IsAt(string district, int ward, int plot)
+        => District == district && Ward == ward && Plot == plot;
+
+    public string DisplayName()
+        => $"{Name} ({Type.Label()}) - {District} W{Ward} P{Plot}, {Size.Label()}";
+}
+
+public class GardenPatch
+{
+    public string          Name { get; set; } = "Garden Patch";
+    public GardenPatchSize Size { get; set; } = GardenPatchSize.EightPlot;
+
+    /// <summary>The game's own number for this patch ("3rd Patch" is 3), learned on interaction. 0 = not known yet.</summary>
+    public int PatchNumber { get; set; }
+
+    /// <summary>True when found in the yard automatically; X and Z are then its position in the ward.</summary>
+    public bool  AutoDetected { get; set; }
+    public float X            { get; set; }
+    public float Z            { get; set; }
+
+    public bool IsAt(System.Numerics.Vector3 position)
+        => AutoDetected && MathF.Abs(position.X - X) < 0.5f && MathF.Abs(position.Z - Z) < 0.5f;
+
+    // Left empty on purpose: if this started with items, Newtonsoft would add the saved
+    // plots on top of them when loading. EnsurePlotCount() fills it in instead.
+    public List<CropPlot> Plots { get; set; } = new();
+
+    /// <summary>Grow or shrink Plots so it matches Size.</summary>
+    public void EnsurePlotCount()
+    {
+        var count = Size.PlotCount();
+        while (Plots.Count < count)
+            Plots.Add(new CropPlot());
+        if (Plots.Count > count)
+            Plots.RemoveRange(count, Plots.Count - count);
+    }
+}
+
+public class CropPlot
+{
+    /// <summary>Item id of the active seed, 0 for none.</summary>
+    public uint SeedItemId { get; set; }
+
+    /// <summary>Item id of the active soil, 0 for none.</summary>
+    public uint SoilItemId { get; set; }
+
+    /// <summary>Read from the plant itself when you interact with it, never picked by hand.</summary>
+    public PlantStage Stage { get; set; } = PlantStage.Empty;
+
+    /// <summary>The status line the game printed the last time this crop was checked, e.g. "This crop is doing well."</summary>
+    public string    LastStatus     { get; set; } = string.Empty;
+    public DateTime? LastChecked    { get; set; }
+    public DateTime? LastWatered    { get; set; }
+    public DateTime? LastFertilized { get; set; }
+
+    /// <summary>"Harvest Locked": a locked plot is never changed automatically, only by hand.</summary>
+    public bool Locked { get; set; }
+
+    public PlotHealth Health(DateTime nowUtc)
+        => Crops.GetHealth(SeedItemId, LastWatered, nowUtc);
+}
