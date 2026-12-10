@@ -29,6 +29,11 @@ internal static unsafe class ScanCropsAction
     private const float WalkToRange   = 2.5f; // radius of the circle of standing spots around the patch centre
     private const float SpotSnapRange = 1.5f; // how far a standing spot may be moved to reach walkable floor
     private const float AtSpotRange   = 1.0f; // flat yalms from the chosen spot that count as "arrived"
+    private const float AvoidRadius   = 2.0f; // how far paths keep from the placard / a dead end
+    private const float StuckDistance = 0.3f; // moving less than this...
+    private const uint  PlacardBaseId = 2002736; // EventObj "Placard": the estate sign by the gate (from the debug window)
+
+    private static readonly TimeSpan StuckTime = TimeSpan.FromSeconds(2.5); // ...for this long while walking = stuck
     private const int   MaxWalkTries  = 3;
     private const int   MaxInteractTries = 3;
 
@@ -109,9 +114,11 @@ internal static unsafe class ScanCropsAction
 
     // Walking to a patch, keeping to the estate's own plot where possible:
     //   Plan:        pick standing spots all around the patch, snapped to where the character can really stand
-    //                (vNavmesh's nearest reachable point; spots inside the patch or a fence are dropped),
+    //                (vNavmesh's nearest point on its navmesh),
     //   Pathfinding: ask vNavmesh for a path to every spot, without moving yet, and choose the shortest one that
-    //                stays on the plot once it has entered it and really ends at its spot,
+    //                stays on the plot once it has entered it and really ends at its spot. Paths keep out of the
+    //                area around the estate's placard (a dead end just outside the gate) if they can,
+    //                and later out of any spot where the character got stuck,
     //   Walking:     walk to that ONE spot. Arrival means "at that spot", not just "near the patch":
     //                near the patch can also be the other side of the estate's fence.
     // The chosen spot is kept for re-tries, so the character can't flip between sides of the fence.
@@ -130,6 +137,16 @@ internal static unsafe class ScanCropsAction
         Task<List<Vector3>>? pending = null;
         Vector3? chosen = null;
 
+        // Area to keep paths out of: the estate's placard at first (it stands just outside the gate, and paths
+        // that go there end in a dead end), later the spot where the character last got stuck.
+        Vector3? avoid    = null;
+        var      useAvoid = true;
+        var      lookedForPlacard = false;
+
+        // "Stuck" = vNavmesh still says it's walking but the character has barely moved for a while.
+        var progressAt  = DateTime.MinValue;
+        var progressPos = Vector3.Zero;
+
         runner.Enqueue($"Walking to {patch.Name}", () =>
         {
             var player = Plugin.ObjectTable.LocalPlayer;
@@ -138,6 +155,12 @@ internal static unsafe class ScanCropsAction
 
             var now = DateTime.UtcNow;
             started ??= now;
+
+            var from = player.Position;
+            Task<List<Vector3>> FindPath(Vector3 to)
+                => useAvoid && avoid != null
+                    ? NavmeshIpc.PathfindAvoid(from, to, avoid.Value, AvoidRadius)
+                    : NavmeshIpc.Pathfind(from, to);
 
             // The beds carry the patch's real height; until they've loaded, use the player's.
             var beds   = BedsOf(patch);
@@ -192,8 +215,14 @@ internal static unsafe class ScanCropsAction
                         return false;
                     }
 
+                    if (!lookedForPlacard)
+                    {
+                        lookedForPlacard = true;
+                        avoid ??= PlacardOf(plotIndex, centre);
+                    }
+
                     paths.Clear();
-                    pending = NavmeshIpc.Pathfind(player.Position, spots[0]);
+                    pending = FindPath(spots[0]);
                     state   = WalkState.Pathfinding;
                     return false;
                 }
@@ -211,7 +240,7 @@ internal static unsafe class ScanCropsAction
 
                     if (paths.Count < spots.Count)
                     {
-                        pending = NavmeshIpc.Pathfind(player.Position, spots[paths.Count]);
+                        pending = FindPath(spots[paths.Count]);
                         return false;
                     }
 
@@ -222,6 +251,14 @@ internal static unsafe class ScanCropsAction
                         .FirstOrDefault();
                     if (best.Path == null || best.Path.Count == 0)
                     {
+                        if (useAvoid && avoid != null)
+                        {
+                            // Keeping out of that area blocks every way in (e.g. the placard is right in the gate):
+                            // plan again without it. This doesn't count as a failed try.
+                            Plugin.Log.Information($"No path to {patch.Name} avoids {avoid.Value}; trying without avoiding it.");
+                            useAvoid = false;
+                            --plans;
+                        }
                         state = WalkState.Plan; // nothing reachable this time round
                         return false;
                     }
@@ -234,14 +271,41 @@ internal static unsafe class ScanCropsAction
                         walks = 0;
                     chosen = best.Spot;
                     NavmeshIpc.MoveTo(best.Path);
-                    state = WalkState.Walking;
+                    state       = WalkState.Walking;
+                    progressAt  = now;
+                    progressPos = player.Position;
                     return false;
                 }
 
                 case WalkState.Walking:
                 {
                     if (NavmeshIpc.IsMoving())
+                    {
+                        if (Vector3.Distance(player.Position, progressPos) >= StuckDistance)
+                        {
+                            progressAt  = now;
+                            progressPos = player.Position;
+                            return false;
+                        }
+
+                        if (now - progressAt < StuckTime)
+                            return false;
+
+                        // Dead end: walking into something (a fence corner by the placard, say). Stop, and plan again
+                        // with paths that keep out of this spot. Doesn't count against the chosen spot.
+                        // The obstacle is ahead, towards the next waypoint. Avoid a small circle there rather than
+                        // around the character, so the new path can still start from where it stands.
+                        var ahead     = NavmeshIpc.RemainingWaypoints() is { Count: > 0 } left ? left[0] : chosen!.Value;
+                        var direction = new Vector3(ahead.X - player.Position.X, 0, ahead.Z - player.Position.Z);
+                        direction = direction.LengthSquared() > 0.0001f ? Vector3.Normalize(direction) : Vector3.UnitX;
+
+                        Plugin.Log.Information($"Stuck at {player.Position} walking to {patch.Name}; re-planning around it.");
+                        NavmeshIpc.Stop();
+                        avoid    = player.Position + direction * (AvoidRadius + 0.3f);
+                        useAvoid = true;
+                        state    = WalkState.Plan;
                         return false;
+                    }
 
                     if (Garden.FlatDistance(player.Position, chosen!.Value) <= AtSpotRange)
                         return true;
@@ -250,7 +314,7 @@ internal static unsafe class ScanCropsAction
                     // then give it up and plan again with the other spots.
                     if (++walks <= 1)
                     {
-                        pending = NavmeshIpc.Pathfind(player.Position, chosen.Value);
+                        pending = FindPath(chosen.Value);
                         spots   = new List<Vector3> { chosen.Value };
                         paths.Clear();
                         state   = WalkState.Pathfinding;
@@ -266,6 +330,17 @@ internal static unsafe class ScanCropsAction
             return false;
         });
     }
+
+    /// <summary>
+    /// The estate's placard (the sign by the gate), if it's loaded: the one on this plot nearest the patch.
+    /// It stands just outside the gate, where paths into the yard tend to dead-end.
+    /// </summary>
+    private static Vector3? PlacardOf(int plotIndex, Vector3 near)
+        => Plugin.ObjectTable
+            .Where(o => o.BaseId == PlacardBaseId && Garden.PlotAt(o.Position) == plotIndex)
+            .OrderBy(o => Garden.FlatDistance(o.Position, near))
+            .Select(o => (Vector3?)o.Position)
+            .FirstOrDefault();
 
     private static float PathLength(Vector3 from, List<Vector3> path)
     {

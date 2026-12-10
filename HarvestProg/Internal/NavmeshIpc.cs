@@ -51,6 +51,19 @@ internal static class NavmeshIpc
         => (pathfind ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, Vector3, bool, Task<List<Vector3>>>(Prefix + "Nav.Pathfind"))
             .InvokeFunc(from, to, false);
 
+    private static ICallGateSubscriber<List<Vector3>>? listWaypoints;
+
+    /// <summary>The waypoints still ahead on the path being walked (the first one is where it's heading next).</summary>
+    public static List<Vector3> RemainingWaypoints()
+        => (listWaypoints ??= Plugin.PluginInterface.GetIpcSubscriber<List<Vector3>>(Prefix + "Path.ListWaypoints")).InvokeFunc();
+
+    private static ICallGateSubscriber<Vector3, Vector3, bool, Vector3, float, Task<List<Vector3>>>? pathfindAvoid;
+
+    /// <summary>Like Pathfind, but the path keeps out of a circle (avoidCentre, avoidRadius), e.g. a known dead end.</summary>
+    public static Task<List<Vector3>> PathfindAvoid(Vector3 from, Vector3 to, Vector3 avoidCentre, float avoidRadius)
+        => (pathfindAvoid ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, Vector3, bool, Vector3, float, Task<List<Vector3>>>(Prefix + "Nav.PathfindAvoid"))
+            .InvokeFunc(from, to, false, avoidCentre, avoidRadius);
+
     /// <summary>Walks along waypoints we've already chosen (e.g. one of the paths from Pathfind).</summary>
     public static void MoveTo(List<Vector3> waypoints)
         => (moveTo ??= Plugin.PluginInterface.GetIpcSubscriber<List<Vector3>, bool, object>(Prefix + "Path.MoveTo"))
