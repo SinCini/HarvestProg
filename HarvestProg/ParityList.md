@@ -162,4 +162,19 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 3. [x] Repeat until all garden patches are fully registered (2 passes, then abort with a HOW TO FIX line)
 
 - [x] "Abort Actions" also stops vNavmesh's walking
+- [ ] Close the crop status menu properly after each bed (see the known issue below)
+
+> [!WARNING]
+> **Known issue: Scan crops gets stuck on the crop status menu**
+> Interacting with a bed opens the crop menu ("8th Bed, 3rd Patch" with Tend / Harvest / Remove / Quit). The scan gets stuck there and doesn't move on to the next bed.
+>
+> **Likely cause:** the scan closes the menu the way pressing Esc does (`AtkUnitBase.Close(true)` in `LogInAction.CloseOpenMenus`). For this menu, that probably closes the window without telling the game the conversation is over, so the character stays "occupied" (`ConditionFlag.OccupiedInEvent`) and the scan waits on the Close step until it times out.
+>
+> **Planned fix** (in `ScanCropsAction.cs`, `BedState.WaitChat` / `BedState.Close`):
+> 1. Choose the menu's **Quit** option instead of closing the window. Read the options from the `SelectString` window, find "Quit" (the last option), and send the game the same "option picked" callback a mouse click would (`AtkUnitBase.FireCallback` with that option's index).
+> 2. If a status message box appears after that, click it away as well.
+> 3. Only fall back to `Close(true)` if no Quit option is found.
+> 4. Confirm with `/harvestprog debug` ("Menus opened") which window is still open while it's stuck, so the right one is handled.
+>
+> **Workaround until then:** when it stops at a bed, choose **Quit** by hand. The scan carries on with the next bed (or press **Abort Actions** and run Scan crops again: beds already checked are skipped).
 
