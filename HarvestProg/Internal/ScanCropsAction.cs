@@ -75,6 +75,9 @@ internal static unsafe class ScanCropsAction
             return false;
         });
 
+        if (pass == 1)
+            EnqueueRebuild(runner);
+
         foreach (var patch in house.Patches.Where(p => p.AutoDetected && !p.IsFullyRegistered()))
         {
             EnqueueWalk(runner, house, patch);
@@ -102,6 +105,49 @@ internal static unsafe class ScanCropsAction
                 "Walk up to each of those patches and interact with every bed once by hand (choose Quit), "
               + "or check /harvestprog debug to see whether the beds are being found.");
             return false;
+        });
+    }
+
+    /// <summary>
+    /// Rebuilds the ward's navmesh before walking anywhere, every time Scan crops is clicked. vNavmesh's saved
+    /// mesh for a housing ward can be stale or missing the estates' fences and gates, which sends paths through
+    /// fences or into the dead end by the placard; a fresh build from the game's collision data fixes that.
+    /// The walk's own "rebuild if dead ends persist" is then skipped (a second rebuild won't help), unless this
+    /// one couldn't be started.
+    /// </summary>
+    private static void EnqueueRebuild(ActionRunner runner)
+    {
+        var started = DateTime.MinValue;
+
+        runner.Enqueue("Rebuilding the navmesh", () =>
+        {
+            var now = DateTime.UtcNow;
+            if (started == DateTime.MinValue)
+            {
+                started = now;
+                if (!NavmeshIpc.Rebuild())
+                {
+                    Plugin.Log.Warning("Couldn't start a navmesh rebuild; walking with the current navmesh.");
+                    return true;
+                }
+
+                navmeshRebuilt = true;
+                Plugin.Log.Information("Scan crops: rebuilding the navmesh.");
+                return false;
+            }
+
+            if (now - started < RebuildMinWait || !NavmeshIpc.IsReady())
+            {
+                if (now - started > RebuildTimeout)
+                {
+                    runner.Abort("vNavmesh didn't finish rebuilding the navmesh.",
+                        "Open /vnav and check the build progress (or click Rebuild there), then click Scan crops again.");
+                }
+                return false;
+            }
+
+            Plugin.Log.Information("Scan crops: navmesh rebuilt.");
+            return true;
         });
     }
 

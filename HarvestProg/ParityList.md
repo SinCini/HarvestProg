@@ -169,7 +169,8 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
    - [x] No walk when already standing beside the patch on the house's own plot
    - [x] Don't path via the estate's placard (dead end just outside the gate) *(paths keep 2 yalms away from it; if that blocks every way in, it plans without avoiding it)*
    - [x] Dead-end detection: if the character barely moves for 2.5 s while walking, stop and re-plan around that spot
-   - [x] Rebuild the navmesh automatically if the fence / dead-end issue persists *(after 2 dead ends on the way to a patch, or when no way is found at all: vNavmesh rebuilds the zone's navmesh (same as Rebuild in /vnav), the walk waits for it and plans again from scratch; at most once per Scan crops click)*
+   - [x] Rebuild the navmesh every time Scan crops is clicked, before walking *(vNavmesh's saved mesh for a housing ward can be stale or missing the fences; the scan waits for the fresh build, up to 3 minutes)*
+   - [x] If the rebuild couldn't be started, rebuild once during the walk when the fence / dead-end issue persists *(after 2 dead ends on the way to a patch, or when no way is found at all)*
    - [x] Standing spots are snapped with vNavmesh's plain nearest-point query (its "reachable" variant rejected whole estate yards); reachability is checked by pathfinding instead
 2. [x] Interact with each bed on the garden patch to fully assign plants (empty beds are recorded as empty)
    - [x] On the first bed of each patch, let the game show the crop menu so the patch number ("8th Bed, 3rd Patch") is read and the patch registered *(waits up to 5 s before closing it)*
