@@ -71,6 +71,12 @@ public class MainWindow : Window, IDisposable
     public override void Draw()
     {
         DrawToolbar();
+
+        // Automated actions need these plugins; say so instead of failing silently.
+        var missing = Dependencies.Missing();
+        if (missing.Count > 0)
+            ImGui.TextColored(WiltingColor, $"Install and enable {string.Join(" and ", missing)} to use automated actions.");
+
         ImGui.Separator();
 
         // ImRaii closes the child for us when the using block ends.
@@ -142,10 +148,14 @@ public class MainWindow : Window, IDisposable
             ImGui.SetTooltip("Include this character in the harvest rotation");
 
         ImGui.SameLine();
-        if (ImGuiComponents.IconButton(FontAwesomeIcon.SignInAlt))
-            plugin.LogInto(character);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Log in to this character");
+        var cantLogIn = plugin.WhyActionsCantStart();
+        using (ImRaii.Disabled(cantLogIn != null))
+        {
+            if (ImGuiComponents.IconButton(FontAwesomeIcon.SignInAlt))
+                plugin.LogInto(character);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(cantLogIn == null ? "Log in to this character" : $"Log in to this character\n{cantLogIn}");
 
         ImGui.SameLine();
         if (ImGuiComponents.IconButton(FontAwesomeIcon.Wrench))

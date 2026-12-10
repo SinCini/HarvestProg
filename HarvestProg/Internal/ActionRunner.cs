@@ -37,6 +37,9 @@ internal sealed class ActionRunner : IDisposable
     public void Enqueue(string name, Func<bool> step)
         => steps.Enqueue((name, step));
 
+    /// <summary>Raised after Abort(), so work handed to other plugins (e.g. Lifestream) can be stopped too.</summary>
+    public event Action? Aborted;
+
     /// <summary>Stops everything that's queued. reason is printed to chat.</summary>
     public void Abort(string reason)
     {
@@ -45,6 +48,7 @@ internal sealed class ActionRunner : IDisposable
 
         steps.Clear();
         Plugin.ChatGui.Print($"[HarvestProg] Actions aborted: {reason}");
+        Aborted?.Invoke();
     }
 
     private void OnUpdate(IFramework framework)

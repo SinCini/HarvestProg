@@ -25,6 +25,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
     [PluginService] internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
+    [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/harvestprog";
@@ -48,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Actions       = new ActionRunner();
+        Actions.Aborted += OnActionsAborted;
 
         ConfigWindow      = new ConfigWindow(this);
         MainWindow        = new MainWindow(this);
@@ -97,6 +100,7 @@ public sealed class Plugin : IDalamudPlugin
         housingWatcher.Dispose();
         gardenScanner.Dispose();
         cropWatcher.Dispose();
+        Actions.Aborted -= OnActionsAborted;
         Actions.Dispose();
 
         CommandManager.RemoveHandler(CommandName);
@@ -127,9 +131,46 @@ public sealed class Plugin : IDalamudPlugin
           + $"and {plots.Count(p => !p.Locked)} plot(s) that aren't harvest locked.");
     }
 
-    // TODO: Switching characters needs an actions/IPC approach; not part of the main menu yet.
+    /// <summary>Why actions can't start right now, or null if they can.</summary>
+    public string? WhyActionsCantStart()
+    {
+        if (Actions.IsRunning)
+            return "Other actions are still running.";
+
+        var missing = Dependencies.Missing();
+        return missing.Count > 0 ? $"Requires {string.Join(" and ", missing)} to be installed and enabled." : null;
+    }
+
     public void LogInto(CharacterEntry character)
-        => ChatGui.Print($"[HarvestProg] Logging in to {character.DisplayName()} isn't implemented yet.");
+    {
+        if (WhyActionsCantStart() is { } reason)
+        {
+            ChatGui.PrintError($"[HarvestProg] {reason}");
+            return;
+        }
+
+        if (PlayerState.IsLoaded && PlayerState.ContentId == character.ContentId)
+        {
+            ChatGui.Print($"[HarvestProg] Already logged in to {character.DisplayName()}.");
+            return;
+        }
+
+        LogInAction.Enqueue(Actions, character);
+    }
+
+    // "Abort Actions" also stops Lifestream if it's in the middle of logging in for us.
+    private void OnActionsAborted()
+    {
+        try
+        {
+            if (LifestreamIpc.IsAvailable && LifestreamIpc.IsBusy())
+                LifestreamIpc.Abort();
+        }
+        catch (System.Exception ex)
+        {
+            Log.Warning(ex, "Couldn't ask Lifestream to abort.");
+        }
+    }
 
     // TODO: "Actions Performed": walk to each crop in the house (vNavmesh) and interact with it,
     // so CropWatcher reads its state. For now this only reports what it would do.

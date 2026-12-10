@@ -128,7 +128,7 @@ The plugin requires both of these to be installed to function:
 | **vNavmesh** | Navigation within a map — used to move to specific garden plots | https://github.com/awgil/ffxiv_navmesh |
 | **Lifestream** | Travel between data centres, worlds, instances and residential areas — visit another world, DC or house with a single command | https://github.com/NightmareXIV/Lifestream |
 
-- [ ] Declare a dependency on vNavmesh and Lifestream
+- [x] Declare a dependency on vNavmesh and Lifestream *(checked at runtime — Dalamud manifests can't declare plugin dependencies. The main window warns and actions won't start while either is missing)*
 
 ### Behaviour
 
@@ -136,7 +136,8 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 
 #### "Log in to character"
 
-1. [ ] Exit any open context menus
-2. [ ] Use Lifestream to log out of the current character and log in to the selected one
+1. [x] Exit any open context menus
+2. [x] Use Lifestream to log out of the current character and log in to the selected one
+3. [x] Wait until the selected character is logged in
 
-- [ ] Abort automatically if the character is stuck in a context menu and can't open the log-out menu
+- [x] Abort automatically if the character is stuck in a context menu and can't open the log-out menu
