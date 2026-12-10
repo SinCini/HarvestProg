@@ -17,4 +17,35 @@
   <ItemGroup>
     <Folder Include="Structs\" />
   </ItemGroup>
+
+  <!--
+    Stamps the build with the latest git commit, whether there were uncommitted changes, and the build time,
+    as [AssemblyMetadata] attributes. Internal/BuildInfo.cs reads them back; the config window shows them,
+    so you can check which build the game has loaded. Runs on every build (Visual Studio or dotnet build).
+    "%%" is a single "%" once the command runs (Exec runs it as a .cmd file).
+  -->
+  <Target Name="StampBuildInfo" BeforeTargets="CoreGenerateAssemblyInfo">
+    <Exec Command="git log -1 --format=&quot;%%h %%s&quot;" WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="HarvestGitCommit" />
+    </Exec>
+    <Exec Command="git status --porcelain -- ." WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="HarvestGitChanges" />
+    </Exec>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>GitCommit</_Parameter1>
+        <_Parameter2>$(HarvestGitCommit)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>GitUncommitted</_Parameter1>
+        <_Parameter2>$([System.Convert]::ToString($([MSBuild]::ValueOrDefault('$(HarvestGitChanges)', '').Length)))</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>BuildTime</_Parameter1>
+        <_Parameter2>$([System.DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss"))</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 </Project>

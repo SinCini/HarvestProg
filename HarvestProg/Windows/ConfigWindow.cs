@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
+using HarvestProg.Internal;
 
 namespace HarvestProg.Windows;
 
@@ -17,7 +18,7 @@ public class ConfigWindow : Window, IDisposable
         Flags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar |
                 ImGuiWindowFlags.NoScrollWithMouse;
 
-        Size = new Vector2(232, 90);
+        Size = new Vector2(460, 175);
         SizeCondition = ImGuiCond.Always;
 
         configuration = plugin.Configuration;
@@ -55,5 +56,16 @@ public class ConfigWindow : Window, IDisposable
             configuration.IsConfigWindowMovable = movable;
             configuration.Save();
         }
+
+        // Which build is loaded: compare "Latest change" with the newest commit (git log -1) after rebuilding.
+        ImGui.Separator();
+        ImGui.TextDisabled("Build");
+        ImGui.TextWrapped($"Latest change: {BuildInfo.Commit}");
+        if (BuildInfo.Uncommitted)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(new Vector4(1f, 0.75f, 0.3f, 1f), "(+ uncommitted changes)");
+        }
+        ImGui.TextUnformatted($"Built: {BuildInfo.BuildTime}   Version: {BuildInfo.Version}");
     }
 }
