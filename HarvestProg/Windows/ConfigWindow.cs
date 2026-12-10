@@ -59,16 +59,17 @@ public class ConfigWindow : Window, IDisposable
 
         ImGui.Separator();
         ImGui.TextDisabled("Scan crops");
-        var rebuild = configuration.RebuildNavmeshOnScan;
+        var rebuild = configuration.RebuildNavmeshBeforeScan;
         if (ImGui.Checkbox("Rebuild the navmesh before walking", ref rebuild))
         {
-            configuration.RebuildNavmeshOnScan = rebuild;
+            configuration.RebuildNavmeshBeforeScan = rebuild;
             configuration.Save();
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("vNavmesh's saved navmesh for a housing ward can be stale and send paths through fences.\n"
                            + "On: Scan crops rebuilds it first (can take a minute).\n"
-                           + "Off: walks with the navmesh vNavmesh already has, and never rebuilds it.");
+                           + "Off (default): walks with the navmesh vNavmesh already has, and only rebuilds it\n"
+                           + "as a last resort, after 2 dead ends or when no way is found.");
 
         // Which build is loaded: compare "Latest change" with the newest commit (git log -1) after rebuilding.
         ImGui.Separator();

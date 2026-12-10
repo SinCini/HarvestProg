@@ -14,10 +14,12 @@ public class Configuration : IPluginConfiguration
     public bool SomePropertyToBeSavedAndWithADefault { get; set; } = true;
 
     /// <summary>
-    /// Scan crops rebuilds vNavmesh's navmesh before walking (and once more mid-walk if that one couldn't start).
-    /// Off = walk with whatever navmesh vNavmesh already has. Missing from older config files, so defaults to on.
+    /// Scan crops rebuilds vNavmesh's navmesh every time before walking. Off by default: the walk then only
+    /// rebuilds it as a last resort, when it keeps hitting dead ends or finds no way at all.
+    /// (Named "...BeforeScan" rather than the earlier "RebuildNavmeshOnScan", whose saved "true" would otherwise
+    /// override this default in existing config files.)
     /// </summary>
-    public bool RebuildNavmeshOnScan { get; set; } = true;
+    public bool RebuildNavmeshBeforeScan { get; set; } = false;
 
     /// <summary>All tracked characters, with their houses, garden patches and crops.</summary>
     public List<CharacterEntry> Characters { get; set; } = new();
