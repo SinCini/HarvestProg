@@ -71,9 +71,6 @@ public class MainWindow : Window, IDisposable
 
     public override void Draw()
     {
-        // All text in this window at 75% size (icons on the buttons keep their own size).
-        using var font = plugin.SmallFont.Push();
-
         DrawToolbar();
 
         // Automated actions need these plugins; say so instead of failing silently.

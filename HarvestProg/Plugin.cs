@@ -2,8 +2,6 @@ using System.Linq;
 using Dalamud.Game.Command;
 using Dalamud.IoC;
 using Dalamud.Plugin;
-using Dalamud.Interface;
-using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
 using HarvestProg.Data;
@@ -47,12 +45,6 @@ public sealed class Plugin : IDalamudPlugin
     private readonly CropWatcher    cropWatcher;
     private readonly InteractionErrors interactionErrors;
 
-    /// <summary>
-    /// Dalamud's default font at 75% of its normal size; the main window draws its text with it.
-    /// Built as a real font of that size (sharper than scaling the normal font down).
-    /// </summary>
-    internal IFontHandle SmallFont { get; }
-
     /// <summary>Runs automated actions one at a time; "Abort Actions" stops it.</summary>
     internal ActionRunner Actions { get; }
 
@@ -61,9 +53,6 @@ public sealed class Plugin : IDalamudPlugin
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Actions       = new ActionRunner();
         Actions.Aborted += OnActionsAborted;
-
-        SmallFont = PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(e => e.OnPreBuild(
-            toolkit => toolkit.AddDalamudDefaultFont(UiBuilder.DefaultFontSizePx * 0.75f)));
 
         ConfigWindow      = new ConfigWindow(this);
         MainWindow        = new MainWindow(this);
@@ -118,7 +107,6 @@ public sealed class Plugin : IDalamudPlugin
         interactionErrors.Dispose();
         Actions.Aborted -= OnActionsAborted;
         Actions.Dispose();
-        SmallFont.Dispose();
 
         CommandManager.RemoveHandler(CommandName);
     }

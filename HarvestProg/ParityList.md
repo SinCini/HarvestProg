@@ -34,8 +34,6 @@ Character
 
 ### 3.1 Main Window
 
-- [x] All text in the main window at 75% of the normal size *(a smaller copy of Dalamud's default font; button icons keep their size)*
-
 **Top-level buttons**
 
 - [x] **"Start Harvest"** button
