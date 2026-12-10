@@ -56,14 +56,18 @@ internal static class NavmeshIpc
         => (moveTo ??= Plugin.PluginInterface.GetIpcSubscriber<List<Vector3>, bool, object>(Prefix + "Path.MoveTo"))
             .InvokeAction(waypoints, false);
 
-    private static ICallGateSubscriber<Vector3, float, float, Vector3?>? nearestReachable;
+    private static ICallGateSubscriber<Vector3, float, float, Vector3?>? nearestPoint;
 
     /// <summary>
-    /// The closest point to p that the character can actually walk to (searching halfXZ sideways and
-    /// halfY up/down), or null if there's none. A point inside furniture or a fence snaps to its edge.
+    /// The closest point to p on the navmesh, i.e. walkable floor (searching halfXZ sideways and halfY up/down),
+    /// or null if there's none. A point inside furniture or a fence snaps to its edge.
+    ///
+    /// Uses "Query.Mesh.NearestPoint", not "...NearestPointReachable": the reachable version skips floor
+    /// vNavmesh hasn't marked as reachable, which turned out to include whole estate yards. Whether a spot
+    /// can really be walked to is checked afterwards anyway, by pathfinding to it.
     /// </summary>
-    public static Vector3? NearestReachable(Vector3 p, float halfXZ, float halfY)
-        => (nearestReachable ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>(Prefix + "Query.Mesh.NearestPointReachable"))
+    public static Vector3? NearestPoint(Vector3 p, float halfXZ, float halfY)
+        => (nearestPoint ??= Plugin.PluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>(Prefix + "Query.Mesh.NearestPoint"))
             .InvokeFunc(p, halfXZ, halfY);
 
     /// <summary>Stops walking.</summary>

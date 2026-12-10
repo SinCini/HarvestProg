@@ -44,7 +44,7 @@ internal sealed class Approach
         var range = Ranges[attempt++];
         var point = new Vector3(target.X + away.X * range, standingAt.Y, target.Z + away.Y * range);
         // Snap to walkable floor (the point itself may be inside the furniture), within a small distance.
-        var floor = NavmeshIpc.NearestReachable(point, 1.0f, 3f) ?? point;
+        var floor = NavmeshIpc.NearestPoint(point, 1.0f, 3f) ?? point;
 
         NavmeshIpc.MoveCloseTo(floor, 0.3f);
         startedAt = DateTime.UtcNow;

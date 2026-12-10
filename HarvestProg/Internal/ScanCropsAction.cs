@@ -144,6 +144,13 @@ internal static unsafe class ScanCropsAction
             var height = beds.Count > 0 ? beds[0].Position.Y : player.Position.Y;
             var centre = new Vector3(patch.X, height, patch.Z);
 
+            // Already standing beside the patch, on the house's own plot (so inside its fence): no walk needed.
+            // Only checked before the first plan; once walking, arrival means reaching the chosen spot.
+            if (state == WalkState.Plan && plans == 0
+             && Garden.FlatDistance(player.Position, centre) <= CloseEnough
+             && Garden.PlotAt(player.Position) == plotIndex)
+                return true;
+
             if (now - started > WalkTimeout)
             {
                 runner.Abort($"couldn't reach {patch.Name} within {WalkTimeout.TotalSeconds} seconds.",
@@ -167,20 +174,21 @@ internal static unsafe class ScanCropsAction
                         return false;
                     }
 
-                    // 8 spots in a circle around the patch, moved to the nearest place the character can stand.
-                    spots = Enumerable.Range(0, 8)
+                    // 8 spots in a circle around the patch, moved to the nearest floor (if vNavmesh knows any nearby;
+                    // otherwise the spot is kept as it is and the pathfinding below decides whether it can be reached).
+                    var circle = Enumerable.Range(0, 8)
                         .Select(i => centre + new Vector3(MathF.Cos(i * MathF.PI / 4), 0, MathF.Sin(i * MathF.PI / 4)) * WalkToRange)
-                        .Select(spot => NavmeshIpc.NearestReachable(spot, SpotSnapRange, 3f))
-                        .Where(spot => spot != null
-                                    && Garden.FlatDistance(spot.Value, centre) <= CloseEnough
-                                    && !badSpots.Any(bad => Garden.FlatDistance(bad, spot.Value) < 0.5f))
-                        .Select(spot => spot!.Value)
+                        .ToList();
+                    spots = circle
+                        .Select(spot => NavmeshIpc.NearestPoint(spot, SpotSnapRange, 3f) is { } floor
+                                     && Garden.FlatDistance(floor, centre) <= CloseEnough ? floor : spot)
+                        .Where(spot => !badSpots.Any(bad => Garden.FlatDistance(bad, spot) < 0.5f))
                         .ToList();
 
                     if (spots.Count == 0)
                     {
-                        runner.Abort($"there's nowhere to stand next to {patch.Name}.",
-                            "Make sure there's free floor around the garden patch (inside the fence), then click Scan crops again.");
+                        runner.Abort($"every spot next to {patch.Name} turned out to be unreachable.",
+                            "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again.");
                         return false;
                     }
 
