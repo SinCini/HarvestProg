@@ -41,9 +41,13 @@ public sealed class Plugin : IDalamudPlugin
     private readonly GardenScanner  gardenScanner;
     private readonly CropWatcher    cropWatcher;
 
+    /// <summary>Runs automated actions one at a time; "Abort Actions" stops it.</summary>
+    internal ActionRunner Actions { get; }
+
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Actions       = new ActionRunner();
 
         ConfigWindow      = new ConfigWindow(this);
         MainWindow        = new MainWindow(this);
@@ -93,6 +97,7 @@ public sealed class Plugin : IDalamudPlugin
         housingWatcher.Dispose();
         gardenScanner.Dispose();
         cropWatcher.Dispose();
+        Actions.Dispose();
 
         CommandManager.RemoveHandler(CommandName);
     }
@@ -125,4 +130,10 @@ public sealed class Plugin : IDalamudPlugin
     // TODO: Switching characters needs an actions/IPC approach; not part of the main menu yet.
     public void LogInto(CharacterEntry character)
         => ChatGui.Print($"[HarvestProg] Logging in to {character.DisplayName()} isn't implemented yet.");
+
+    // TODO: "Actions Performed": walk to each crop in the house (vNavmesh) and interact with it,
+    // so CropWatcher reads its state. For now this only reports what it would do.
+    public void ScanCrops(CharacterEntry character, HouseEntry house)
+        => ChatGui.Print($"[HarvestProg] Scan crops isn't implemented yet. It would check "
+          + $"{house.Patches.Sum(p => p.Plots.Count)} crop(s) at {house.DisplayName()}.");
 }

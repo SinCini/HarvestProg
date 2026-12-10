@@ -10,8 +10,8 @@ using HarvestProg.Internal;
 namespace HarvestProg.Windows;
 
 // Opens when a plot on a crop grid is clicked.
-// Shows Harvest Locked, the crop's state, and the active soil and seed.
-// Right-click the soil or seed icon to pick a different one from your inventory.
+// Shows Harvest Locked, the crop's state, the current soil and seed (view only),
+// and the next soil and seed. Right-click a "Next" icon to pick one from your inventory.
 public class GardenPatchWindow : Window, IDisposable
 {
     private readonly Plugin        plugin;
@@ -89,15 +89,32 @@ public class GardenPatchWindow : Window, IDisposable
         ImGui.Separator();
 
         var iconSize = new Vector2(48 * ImGuiHelpers.GlobalScale);
-        DrawItemSlot("Active Soil", "soil", plot.SoilItemId, iconSize, Items.IsSoil,
-            id => { plot.SoilItemId = id; config.Save(); });
+
+        // What's in the bed right now: read from the game, so view only.
+        DrawCurrentSlot("Current Soil", plot.SoilItemId, iconSize);
         ImGui.SameLine();
-        DrawItemSlot("Active Seed", "seeds", plot.SeedItemId, iconSize, Items.IsSeed,
-            id => { plot.SeedItemId = id; config.Save(); });
+        DrawCurrentSlot("Current Seed", plot.SeedItemId, iconSize);
+
+        // What to plant next: picked by hand, becomes "Current" once it's planted.
+        DrawNextSlot("Next Soil", "soil", plot.NextSoilItemId, iconSize, Items.IsSoil,
+            id => { plot.NextSoilItemId = id; config.Save(); });
+        ImGui.SameLine();
+        DrawNextSlot("Next Seed", "seeds", plot.NextSeedItemId, iconSize, Items.IsSeed,
+            id => { plot.NextSeedItemId = id; config.Save(); });
+    }
+
+    // A labelled icon with its name on hover, and nothing else.
+    private static void DrawCurrentSlot(string label, uint itemId, Vector2 iconSize)
+    {
+        using var group = ImRaii.Group();
+        ImGui.TextUnformatted(label);
+        Items.DrawIcon(itemId, iconSize);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Items.Name(itemId));
     }
 
     // A labelled icon. Right-clicking it opens the Item Picker above it, unless there's nothing to pick.
-    private static void DrawItemSlot(string label, string kind, uint itemId, Vector2 iconSize,
+    private static void DrawNextSlot(string label, string kind, uint itemId, Vector2 iconSize,
         Func<uint, bool> filter, Action<uint> onPicked)
     {
         using var group = ImRaii.Group();
@@ -113,8 +130,8 @@ public class GardenPatchWindow : Window, IDisposable
             // Only look at the inventory while hovering, not every frame.
             var available = Items.FindInInventory(filter).Count > 0;
             ImGui.SetTooltip(available
-                ? $"{Items.Name(itemId)}\nRight-click to change."
-                : $"{Items.Name(itemId)}\nNo {kind} in your inventory.");
+                ? $"{Items.Name(itemId)}\nUsed for the next planting. Right-click to change."
+                : $"{Items.Name(itemId)}\nUsed for the next planting. No {kind} in your inventory.");
 
             if (available && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
                 ItemPicker.Open("ItemPicker");

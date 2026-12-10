@@ -103,11 +103,34 @@ public class GardenPatch
 
 public class CropPlot
 {
-    /// <summary>Item id of the active seed, 0 for none.</summary>
+    // "Current" is what is in the bed right now. It's only ever set by the plugin itself
+    // (from the game, or by promoting "Next"), so the Garden Patch window shows it read-only.
+
+    /// <summary>Item id of the seed currently in the bed, 0 for none.</summary>
     public uint SeedItemId { get; set; }
 
-    /// <summary>Item id of the active soil, 0 for none.</summary>
+    /// <summary>Item id of the soil currently in the bed, 0 for none.</summary>
     public uint SoilItemId { get; set; }
+
+    // "Next" is picked by hand in the Garden Patch window and used for the next planting.
+
+    /// <summary>Item id of the seed to plant next, 0 for none picked.</summary>
+    public uint NextSeedItemId { get; set; }
+
+    /// <summary>Item id of the soil to use next, 0 for none picked.</summary>
+    public uint NextSoilItemId { get; set; }
+
+    /// <summary>
+    /// Called when a new crop goes into the bed: the picked "Next" seed and soil become "Current".
+    /// Next is kept, so the same crop is planted again next time unless it's changed.
+    /// </summary>
+    public void PromoteNext()
+    {
+        if (NextSeedItemId != 0)
+            SeedItemId = NextSeedItemId;
+        if (NextSoilItemId != 0)
+            SoilItemId = NextSoilItemId;
+    }
 
     /// <summary>Read from the plant itself when you interact with it, never picked by hand.</summary>
     public PlantStage Stage { get; set; } = PlantStage.Empty;

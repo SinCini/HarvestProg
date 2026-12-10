@@ -37,21 +37,22 @@ Character
 **Top-level buttons**
 
 - [x] **"Start Harvest"** button
-- [ ] **"Abort Actions"** button
-  - [ ] Only appears while the plugin is executing a sequence of actions
-- [ ] Hide the **"Add current character"** button (keep the functionality behind it)
-  - [ ] The current character is added automatically, but only when they enter an estate where they can use the housing menu **and** it has valid garden patches
+- [x] **"Abort Actions"** button
+  - [x] Only appears while the plugin is executing a sequence of actions
+- [x] Hide the **"Add current character"** button (keep the functionality behind it)
+  - [x] The current character is added automatically, but only when they enter an estate where they can use the housing menu **and** it has valid garden patches
 
 **Character list** — each character row has:
 
 - [x] Toggle: include in rotation
 - [x] Button: log in to this character
 - [x] Button: per-character configuration
-  - [ ] Hide manual addition of houses / garden patches
+  - [x] Hide manual addition of houses / garden patches
 
 **House list** under each character (including shared estates and FC houses)
 
-- [ ] Button: **"Scan crops"**
+- [x] Button: **"Scan crops"**
+  - [ ] Walks to and checks every crop in the house *(needs Actions Performed — the button is a placeholder for now)*
 - [x] Limited to 4 houses: 1 FC, 1 personal, 2 shared estates
 - [x] Populated automatically when the character enters a house where they can use the housing menu (once per house)
 
@@ -87,16 +88,16 @@ Character
 - [x] Shows **Harvest Locked**
 - [x] **Crop state** — shows the crop's current state
   - [x] Not a dropdown, since the value is read from the plant itself
-- [ ] **Current Soil** — in-game icon of the soil in the plot *(formerly "Active soil")*
-  - [ ] View only, no interactivity
-- [ ] **Current Seed** — in-game icon of the seed in the plot *(formerly "Active seed")*
-  - [ ] View only, no interactivity
-- [ ] **Next Soil** — in-game icon of the soil to use next
-  - [ ] Stored for the next harvest
-  - [ ] Becomes **Current Soil** after the plant is harvested
-- [ ] **Next Seed** — in-game icon of the seed to plant next
-  - [ ] Stored for the next harvest
-  - [ ] Becomes **Current Seed** after the plant is harvested
+- [x] **Current Soil** — in-game icon of the soil in the plot *(formerly "Active soil")*
+  - [x] View only, no interactivity
+- [x] **Current Seed** — in-game icon of the seed in the plot *(formerly "Active seed")*
+  - [x] View only, no interactivity
+- [x] **Next Soil** — in-game icon of the soil to use next
+  - [x] Stored for the next harvest
+  - [ ] Becomes **Current Soil** after the plant is harvested *(currently happens when seeds are next planted; harvest chat message not identified yet)*
+- [x] **Next Seed** — in-game icon of the seed to plant next
+  - [x] Stored for the next harvest
+  - [ ] Becomes **Current Seed** after the plant is harvested *(currently happens when seeds are next planted; harvest chat message not identified yet)*
 
 ---
 
@@ -104,7 +105,7 @@ Character
 
 Used to pick a seed / soil.
 
-- [x] Opens when the item icon is right-clicked
+- [x] Opens when a **Next** soil / seed icon is right-clicked
 - [x] No window header
 - [x] Doesn't open if no applicable items are available
 - [x] Opens above the item being picked

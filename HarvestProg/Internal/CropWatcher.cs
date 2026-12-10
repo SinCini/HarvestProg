@@ -201,6 +201,10 @@ internal sealed class CropWatcher : IDisposable
         }
         else if (GameText.Matches(text, GameText.PlantedSeeds))
         {
+            // The bed was harvested (or cleared) and replanted: the picked "Next" seed/soil is now "Current".
+            // TODO: the parity list wants this on harvest itself; needs the harvest message's LogMessage row.
+            plot.PromoteNext();
+
             // A freshly planted crop counts as tended.
             plot.Stage       = PlantStage.Growing;
             plot.LastStatus  = text;

@@ -14,9 +14,9 @@ using HarvestProg.Internal;
 namespace HarvestProg.Windows;
 
 // Main menu from the parity list:
-//   [Start Harvest]
+//   [Start Harvest] [Abort Actions, only while actions run]
 //   Character list  (rotation toggle | log in | per-character config)
-//     House list (personal, FC and shared estates; max 1 / 1 / 2)
+//     House list (personal, FC and shared estates; max 1 / 1 / 2)  [Scan crops]
 //       Garden patch list (max 1 / 2 / 3 for small / medium / large houses)
 //         Crop grid  -> click a plot to open the Garden Patch window
 public class MainWindow : Window, IDisposable
@@ -79,7 +79,7 @@ public class MainWindow : Window, IDisposable
             if (child.Success)
             {
                 if (config.Characters.Count == 0)
-                    ImGui.TextDisabled("No characters yet. Log in and press \"Add current character\".");
+                    ImGui.TextDisabled("No characters yet. Walk onto one of your estates that has garden patches to add the current character.");
 
                 for (var i = 0; i < config.Characters.Count; ++i)
                     DrawCharacter(config.Characters[i], i);
@@ -96,35 +96,26 @@ public class MainWindow : Window, IDisposable
 
     private void DrawToolbar()
     {
-        if (ImGui.Button("Start Harvest"))
-            plugin.StartHarvest();
-
-        ImGui.SameLine();
-
-        // IPlayerState describes the character that is currently logged in.
-        var player       = Plugin.PlayerState;
-        var alreadyAdded = player.IsLoaded && config.Characters.Any(c => c.ContentId == player.ContentId);
-        using (ImRaii.Disabled(!player.IsLoaded || alreadyAdded))
+        // Characters aren't added by hand: HousingWatcher adds the current character the first time
+        // they walk onto one of their estates that has garden patches.
+        var running = plugin.Actions.IsRunning;
+        using (ImRaii.Disabled(running))
         {
-            if (ImGui.Button("Add current character"))
-            {
-                config.Characters.Add(new CharacterEntry
-                {
-                    ContentId = player.ContentId,
-                    Name      = player.CharacterName,
-                    World     = player.HomeWorld.Value.Name.ToString(),
-                });
-                config.Save();
-            }
+            if (ImGui.Button("Start Harvest"))
+                plugin.StartHarvest();
         }
 
-        // Disabled items don't show tooltips unless we ask for AllowWhenDisabled.
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        // "Abort Actions" only exists while actions are running.
+        if (running)
         {
-            if (!player.IsLoaded)
-                ImGui.SetTooltip("Log in to a character first.");
-            else if (alreadyAdded)
-                ImGui.SetTooltip("This character is already in the list.");
+            ImGui.SameLine();
+            using (ImRaii.PushColor(ImGuiCol.Button, WitheredColor with { W = 0.6f }))
+            {
+                if (ImGui.Button("Abort Actions"))
+                    plugin.Actions.Abort("stopped by the user.");
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"Running: {plugin.Actions.CurrentStep}");
         }
 
         ImGui.SameLine();
@@ -170,7 +161,7 @@ public class MainWindow : Window, IDisposable
             return;
 
         if (character.Houses.Count == 0)
-            ImGui.TextDisabled("No houses yet. Walk onto one of your estates, or add one with the wrench button.");
+            ImGui.TextDisabled("No houses yet. Walk onto one of your estates that has garden patches.");
 
         for (var h = 0; h < character.Houses.Count; ++h)
             DrawHouse(character, character.Houses[h], h);
@@ -225,22 +216,9 @@ public class MainWindow : Window, IDisposable
             config.Save();
         }
 
-        ImGui.Separator();
-
-        // One "Add" button per house type, disabled once that type is full.
-        foreach (var type in Enum.GetValues<HouseType>())
-        {
-            using (ImRaii.Disabled(!character.CanAddHouse(type)))
-            {
-                if (ImGui.Button($"Add {type.Label()}"))
-                {
-                    character.Houses.Add(new HouseEntry { Name = $"{type.Label()} House", Type = type });
-                    config.Save();
-                }
-            }
-            ImGui.SameLine();
-        }
-        ImGui.NewLine();
+        // Houses aren't added by hand: HousingWatcher adds them when you walk onto the estate.
+        if (character.Houses.Count == 0)
+            ImGui.TextDisabled("Houses are added when you walk onto one of your estates.");
 
         ImGui.Separator();
         // Ctrl is required so the character isn't removed by a stray click.
@@ -338,7 +316,18 @@ public class MainWindow : Window, IDisposable
 
     private void DrawHouse(CharacterEntry character, HouseEntry house, int index)
     {
-        using var id   = ImRaii.PushId($"house{index}");
+        using var id = ImRaii.PushId($"house{index}");
+
+        // "Scan crops" sits in front of the house's tree node, like the character row's buttons.
+        using (ImRaii.Disabled(plugin.Actions.IsRunning || house.Patches.Count == 0))
+        {
+            if (ImGuiComponents.IconButton(FontAwesomeIcon.Search))
+                plugin.ScanCrops(character, house);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(house.Patches.Count == 0 ? "Scan crops (no garden patches found yet)" : "Scan crops");
+
+        ImGui.SameLine();
         using var node = ImRaii.TreeNode(house.DisplayName());
         if (!node.Success)
             return;

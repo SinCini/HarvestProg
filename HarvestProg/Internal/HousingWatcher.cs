@@ -12,7 +12,9 @@ namespace HarvestProg.Internal;
 
 /// <summary>
 /// Adds a house to the current character when they walk onto the plot of an estate they own
-/// (personal), belong to (FC), or are a tenant of (shared). Each house is only added once.
+/// (personal), belong to (FC), or are a tenant of (shared) - the estates whose housing menu they can use -
+/// and it has at least one garden patch. Each house is only added once.
+/// A character not in the list yet is added at the same moment; there's no "add character" button.
 /// </summary>
 // "unsafe" because FFXIVClientStructs gives us raw pointers into game memory (HousingManager*).
 internal sealed unsafe class HousingWatcher : IDisposable
@@ -75,6 +77,11 @@ internal sealed unsafe class HousingWatcher : IDisposable
         // Only estates this character owns, belongs to (FC) or shares.
         var type = FindOwnedEstateType(player.CurrentWorld.RowId, territory, ward, plot);
         if (type == null)
+            return;
+
+        // Only estates with garden patches are worth tracking. Standing on the plot means its
+        // yard furniture is loaded; if the patches haven't appeared yet, the next check tries again.
+        if (Garden.PatchesOnPlot(plot).Count == 0)
             return;
 
         // A character that isn't in the list yet is added the first time they reach one of their estates.
