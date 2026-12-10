@@ -32,6 +32,9 @@ internal static unsafe class ScanCropsAction
     private const float AvoidRadius   = 2.0f; // how far paths keep from the placard / a dead end
     private const float StuckDistance = 0.3f; // moving less than this...
     private const uint  PlacardBaseId = 2002736; // EventObj "Placard": the estate sign by the gate (from the debug window)
+    private const float PlacardSearchRange = 20f; // how far from the patch / character the placard is looked for
+    private const float DetourMargin  = 1.5f; // detour points sit this far outside an area to avoid
+    private const int   DetourSpots   = 3;    // how many standing spots are tried by way of detours
 
     private static readonly TimeSpan StuckTime = TimeSpan.FromSeconds(2.5); // ...for this long while walking = stuck
     private const int   MaxWalkTries  = 3;
@@ -168,19 +171,27 @@ internal static unsafe class ScanCropsAction
 
     private enum WalkState { Plan, Pathfinding, Walking, Rebuilding }
 
+    /// <summary>One way to try reaching a standing spot: straight there, or first to a detour point and then on.</summary>
+    private readonly record struct Route(Vector3 Spot, Vector3? Via);
+
+    /// <summary>A pathfound route, with how far it keeps from the areas to avoid.</summary>
+    private readonly record struct Candidate(Route Route, List<Vector3> Path, bool OnPlot, float Clearance, float Length);
+
     // Walking to a patch, keeping to the estate's own plot where possible:
     //   Plan:        pick standing spots all around the patch, snapped to where the character can really stand
     //                (vNavmesh's nearest point on its navmesh),
-    //   Pathfinding: ask vNavmesh for a path to every spot, without moving yet, and choose the shortest one that
-    //                stays on the plot once it has entered it and really ends at its spot. Paths keep out of the
-    //                area around the estate's placard (a dead end just outside the gate) if they can,
-    //                and later out of any spot where the character got stuck,
+    //   Pathfinding: ask vNavmesh for a path to every spot, without moving yet. Every path is checked here against
+    //                the areas to keep out of: the estate's placard (a dead end just outside the gate) and every
+    //                spot where the character got stuck. vNavmesh's navmesh thinks those are passable, so its own
+    //                paths can't be trusted to keep out of them. If every direct path goes through one, the spots
+    //                are tried again by way of detour points around it.
+    //                Of the paths that keep clear, the shortest one that stays on the plot wins,
     //   Walking:     walk to that ONE spot. Arrival means "at that spot", not just "near the patch":
     //                near the patch can also be the other side of the estate's fence.
     //   Rebuilding:  the fence / dead-end problem keeps coming back (RebuildAfterStuck dead ends, or no way found
     //                at all): the navmesh is probably stale, so have vNavmesh rebuild it, wait for that, and start
     //                planning afresh. At most once per Scan crops click.
-    // The chosen spot is kept for re-tries, so the character can't flip between sides of the fence.
+    // The chosen route is kept for re-tries, so the character can't flip between sides of the fence.
     private static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
     {
         var plotIndex = house.Plot - 1;
@@ -190,17 +201,18 @@ internal static unsafe class ScanCropsAction
         var       plans   = 0;
         var       walks   = 0;
 
-        var spots     = new List<Vector3>();       // candidate standing spots, still to be pathfound
-        var badSpots  = new List<Vector3>();       // spots that couldn't be reached; never picked again
-        var paths     = new List<(Vector3 Spot, List<Vector3> Path, bool OnPlot)>();
-        Task<List<Vector3>>? pending = null;
-        Vector3? chosen = null;
+        var routes     = new List<Route>();     // routes still to be pathfound, in order
+        var candidates = new List<Candidate>(); // routes pathfound so far this plan
+        var badSpots   = new List<Vector3>();   // spots that couldn't be reached; never picked again
+        var detoured   = false;                 // this plan already tried the detour routes
+        Task<List<Vector3>>? pending  = null;
+        List<Vector3>?       firstLeg = null;   // path to the detour point, while the second leg is pathfound
+        Route? chosen = null;
 
-        // Area to keep paths out of: the estate's placard at first (it stands just outside the gate, and paths
-        // that go there end in a dead end), later the spot where the character last got stuck.
-        Vector3? avoid    = null;
-        var      useAvoid = true;
-        var      lookedForPlacard = false;
+        // Areas to keep paths out of (AvoidRadius around each): the estate's placard, then every spot where
+        // the character got stuck. They add up; a new one never replaces an old one.
+        var avoids           = new List<Vector3>();
+        var lookedForPlacard = false;
 
         // "Stuck" = vNavmesh still says it's walking but the character has barely moved for a while.
         var progressAt  = DateTime.MinValue;
@@ -222,8 +234,7 @@ internal static unsafe class ScanCropsAction
 
             Plugin.Log.Information($"Walking to {patch.Name}: {why}; rebuilding the navmesh.");
             Plugin.ChatGui.Print($"[HarvestProg] {why}; rebuilding the navmesh (vNavmesh), this can take a minute.");
-            avoid    = null;
-            useAvoid = true;
+            avoids.Clear();
             badSpots.Clear();
             lookedForPlacard = false; // looked for again afterwards
             chosen     = null;
@@ -234,6 +245,13 @@ internal static unsafe class ScanCropsAction
             return true;
         }
 
+        // Starts pathfinding the next route (its first leg if it has a detour).
+        void StartRoute(Vector3 from, Route route)
+        {
+            firstLeg = null;
+            pending  = NavmeshIpc.Pathfind(from, route.Via ?? route.Spot);
+        }
+
         runner.Enqueue($"Walking to {patch.Name}", () =>
         {
             var player = Plugin.ObjectTable.LocalPlayer;
@@ -242,12 +260,6 @@ internal static unsafe class ScanCropsAction
 
             var now = DateTime.UtcNow;
             started ??= now;
-
-            var from = player.Position;
-            Task<List<Vector3>> FindPath(Vector3 to)
-                => useAvoid && avoid != null
-                    ? NavmeshIpc.PathfindAvoid(from, to, avoid.Value, AvoidRadius)
-                    : NavmeshIpc.Pathfind(from, to);
 
             // The beds carry the patch's real height; until they've loaded, use the player's.
             var beds   = BedsOf(patch);
@@ -305,12 +317,23 @@ internal static unsafe class ScanCropsAction
                         return false;
                     }
 
+                    if (!lookedForPlacard)
+                    {
+                        lookedForPlacard = true;
+                        if (PlacardNear(centre, player.Position) is { } placard)
+                        {
+                            avoids.Add(placard);
+                            Plugin.Log.Information($"Walking to {patch.Name}: keeping {AvoidRadius} yalms away from the placard at {placard}.");
+                        }
+                        else
+                        {
+                            Plugin.Log.Information($"Walking to {patch.Name}: no placard found within {PlacardSearchRange} yalms.");
+                        }
+                    }
+
                     // 8 spots in a circle around the patch, moved to the nearest floor (if vNavmesh knows any nearby;
                     // otherwise the spot is kept as it is and the pathfinding below decides whether it can be reached).
-                    var circle = Enumerable.Range(0, 8)
-                        .Select(i => centre + new Vector3(MathF.Cos(i * MathF.PI / 4), 0, MathF.Sin(i * MathF.PI / 4)) * WalkToRange)
-                        .ToList();
-                    spots = circle
+                    var spots = Circle(centre, WalkToRange)
                         .Select(spot => NavmeshIpc.NearestPoint(spot, SpotSnapRange, 3f) is { } floor
                                      && Garden.FlatDistance(floor, centre) <= CloseEnough ? floor : spot)
                         .Where(spot => !badSpots.Any(bad => Garden.FlatDistance(bad, spot) < 0.5f))
@@ -323,15 +346,11 @@ internal static unsafe class ScanCropsAction
                         return false;
                     }
 
-                    if (!lookedForPlacard)
-                    {
-                        lookedForPlacard = true;
-                        avoid ??= PlacardOf(plotIndex, centre);
-                    }
-
-                    paths.Clear();
-                    pending = FindPath(spots[0]);
-                    state   = WalkState.Pathfinding;
+                    routes     = spots.Select(spot => new Route(spot, null)).ToList();
+                    candidates = new List<Candidate>();
+                    detoured   = false;
+                    StartRoute(player.Position, routes[0]);
+                    state = WalkState.Pathfinding;
                     return false;
                 }
 
@@ -340,44 +359,95 @@ internal static unsafe class ScanCropsAction
                     if (pending is not { IsCompleted: true })
                         return false;
 
-                    var spot = spots[paths.Count];
-                    var path = pending.IsCompletedSuccessfully ? pending.Result : null;
-                    // A path that stops short of its spot means the spot can't really be reached from here.
-                    var reaches = path is { Count: > 0 } && Garden.FlatDistance(path[^1], spot) <= AtSpotRange;
-                    paths.Add((spot, reaches ? path! : new List<Vector3>(), reaches && StaysOnPlot(path!, plotIndex)));
+                    var route  = routes[candidates.Count];
+                    var result = pending.IsCompletedSuccessfully ? pending.Result : null;
 
-                    if (paths.Count < spots.Count)
+                    // First leg of a detour route done: pathfind the second leg from the detour point.
+                    if (route.Via is { } via && firstLeg == null)
                     {
-                        pending = FindPath(spots[paths.Count]);
+                        if (result is { Count: > 0 } && Garden.FlatDistance(result[^1], via) <= AtSpotRange)
+                        {
+                            firstLeg = result;
+                            pending  = NavmeshIpc.Pathfind(result[^1], route.Spot);
+                            return false;
+                        }
+
+                        result = null; // can't get to the detour point
+                    }
+                    else if (route.Via != null)
+                    {
+                        result = result is { Count: > 0 } ? firstLeg!.Concat(result).ToList() : null;
+                    }
+
+                    // A path that stops short of its spot means the spot can't really be reached from here.
+                    var reaches = result is { Count: > 0 } && Garden.FlatDistance(result[^1], route.Spot) <= AtSpotRange;
+                    var path    = reaches ? result! : new List<Vector3>();
+                    candidates.Add(new Candidate(route, path,
+                        reaches && StaysOnPlot(path, plotIndex),
+                        reaches ? Clearance(player.Position, path, avoids) : 0f,
+                        reaches ? PathLength(player.Position, path) : float.MaxValue));
+
+                    if (candidates.Count < routes.Count)
+                    {
+                        StartRoute(player.Position, routes[candidates.Count]);
                         return false;
                     }
 
-                    // Shortest path that stays on the plot; "if possible" - otherwise the shortest of the rest.
-                    var best = paths.Where(p => p.Path.Count > 0)
-                        .OrderByDescending(p => p.OnPlot)
-                        .ThenBy(p => PathLength(player.Position, p.Path))
+                    var reachable = candidates.Where(c => c.Path.Count > 0).ToList();
+                    var clear     = reachable.Where(c => c.Clearance >= AvoidRadius).ToList();
+
+                    // Every direct path goes through an area to avoid: try again by way of detour points around
+                    // those areas, to the spots with the shortest direct paths.
+                    if (clear.Count == 0 && !detoured && avoids.Count > 0)
+                    {
+                        detoured = true;
+                        var detours = avoids
+                            .Where(a => Garden.FlatDistance(a, player.Position) > AvoidRadius) // not where it's standing
+                            .SelectMany(a => Circle(a, AvoidRadius + DetourMargin))
+                            .Select(p => NavmeshIpc.NearestPoint(p, SpotSnapRange, 3f))
+                            .OfType<Vector3>()
+                            .Where(p => avoids.All(a => Garden.FlatDistance(a, p) >= AvoidRadius))
+                            .ToList();
+                        var targets = candidates
+                            .OrderBy(c => c.Length)
+                            .Take(DetourSpots)
+                            .Select(c => c.Route.Spot)
+                            .ToList();
+
+                        var extra = detours.SelectMany(d => targets.Select(spot => new Route(spot, d))).ToList();
+                        if (extra.Count > 0)
+                        {
+                            Plugin.Log.Information($"Every path to {patch.Name} passes an area to avoid; trying {extra.Count} detour(s).");
+                            routes.AddRange(extra);
+                            StartRoute(player.Position, routes[candidates.Count]);
+                            return false;
+                        }
+                    }
+
+                    // Paths that keep clear first; if none do, the one that keeps farthest away.
+                    // Then the shortest one that stays on the plot, "if possible" - otherwise the shortest of the rest.
+                    var best = (clear.Count > 0 ? clear : reachable)
+                        .OrderByDescending(c => clear.Count > 0 ? 0f : c.Clearance)
+                        .ThenByDescending(c => c.OnPlot)
+                        .ThenBy(c => c.Length)
                         .FirstOrDefault();
                     if (best.Path == null || best.Path.Count == 0)
                     {
-                        if (useAvoid && avoid != null)
-                        {
-                            // Keeping out of that area blocks every way in (e.g. the placard is right in the gate):
-                            // plan again without it. This doesn't count as a failed try.
-                            Plugin.Log.Information($"No path to {patch.Name} avoids {avoid.Value}; trying without avoiding it.");
-                            useAvoid = false;
-                            --plans;
-                        }
                         state = WalkState.Plan; // nothing reachable this time round
                         return false;
                     }
 
+                    if (clear.Count == 0)
+                        Plugin.Log.Warning($"No path to {patch.Name} keeps clear of the placard / dead ends; using the one that keeps farthest away ({best.Clearance:F1} yalms).");
                     if (!best.OnPlot)
                         Plugin.Log.Information($"No path to {patch.Name} stays on plot {house.Plot}; using the shortest one.");
+                    Plugin.Log.Debug($"Walking to {patch.Name}: spot {best.Route.Spot}, detour {best.Route.Via?.ToString() ?? "none"}, "
+                                   + $"path {string.Join(" ", best.Path.Select(p => $"({p.X:F1},{p.Z:F1})"))}");
 
-                    // A new spot gets its own retry; re-walking the same spot keeps counting.
-                    if (chosen == null || Garden.FlatDistance(chosen.Value, best.Spot) > 0.1f)
+                    // A new route gets its own retry; re-walking the same route keeps counting.
+                    if (chosen != best.Route)
                         walks = 0;
-                    chosen = best.Spot;
+                    chosen = best.Route;
                     NavmeshIpc.MoveTo(best.Path);
                     state       = WalkState.Walking;
                     progressAt  = now;
@@ -400,39 +470,40 @@ internal static unsafe class ScanCropsAction
                             return false;
 
                         // Dead end: walking into something (a fence corner by the placard, say). Stop, and plan again
-                        // with paths that keep out of this spot. Doesn't count against the chosen spot.
-                        // The obstacle is ahead, towards the next waypoint. Avoid a small circle there rather than
+                        // with paths that keep out of this spot too. Doesn't count against the chosen spot.
+                        // The obstacle is ahead, towards the next waypoint. Avoid a circle there rather than
                         // around the character, so the new path can still start from where it stands.
-                        var ahead     = NavmeshIpc.RemainingWaypoints() is { Count: > 0 } left ? left[0] : chosen!.Value;
+                        var ahead     = NavmeshIpc.RemainingWaypoints() is { Count: > 0 } left ? left[0] : chosen!.Value.Spot;
                         var direction = new Vector3(ahead.X - player.Position.X, 0, ahead.Z - player.Position.Z);
                         direction = direction.LengthSquared() > 0.0001f ? Vector3.Normalize(direction) : Vector3.UnitX;
+                        var deadEnd = player.Position + direction * (AvoidRadius + 0.3f);
 
-                        Plugin.Log.Information($"Stuck at {player.Position} walking to {patch.Name}; re-planning around it.");
+                        Plugin.Log.Information($"Stuck at {player.Position} walking to {patch.Name}; re-planning around {deadEnd}.");
                         NavmeshIpc.Stop();
                         if (++stuckCount >= RebuildAfterStuck && TryRebuild($"stuck {stuckCount} times walking to {patch.Name}"))
                             return false;
 
-                        avoid    = player.Position + direction * (AvoidRadius + 0.3f);
-                        useAvoid = true;
-                        state    = WalkState.Plan;
+                        avoids.Add(deadEnd);
+                        state = WalkState.Plan;
                         return false;
                     }
 
-                    if (Garden.FlatDistance(player.Position, chosen!.Value) <= AtSpotRange)
+                    if (Garden.FlatDistance(player.Position, chosen!.Value.Spot) <= AtSpotRange)
                         return true;
 
-                    // Stopped before the spot (blocked, interrupted...): try the same spot again once,
-                    // then give it up and plan again with the other spots.
+                    // Stopped before the spot (blocked, interrupted...): try the same route again once,
+                    // then give the spot up and plan again with the other spots.
                     if (++walks <= 1)
                     {
-                        pending = FindPath(chosen.Value);
-                        spots   = new List<Vector3> { chosen.Value };
-                        paths.Clear();
-                        state   = WalkState.Pathfinding;
+                        routes     = new List<Route> { chosen.Value };
+                        candidates = new List<Candidate>();
+                        detoured   = false;
+                        StartRoute(player.Position, chosen.Value);
+                        state = WalkState.Pathfinding;
                         return false;
                     }
 
-                    badSpots.Add(chosen.Value);
+                    badSpots.Add(chosen.Value.Spot);
                     state = WalkState.Plan;
                     return false;
                 }
@@ -442,16 +513,56 @@ internal static unsafe class ScanCropsAction
         });
     }
 
+    /// <summary>8 points in a circle (on the ground plane) around centre.</summary>
+    private static IEnumerable<Vector3> Circle(Vector3 centre, float radius)
+        => Enumerable.Range(0, 8)
+            .Select(i => centre + new Vector3(MathF.Cos(i * MathF.PI / 4), 0, MathF.Sin(i * MathF.PI / 4)) * radius);
+
     /// <summary>
-    /// The estate's placard (the sign by the gate), if it's loaded: the one on this plot nearest the patch.
-    /// It stands just outside the gate, where paths into the yard tend to dead-end.
+    /// The estate's placard (the sign by the gate), if it's loaded: the one nearest the patch, within
+    /// PlacardSearchRange of the patch or the character. It stands just outside the gate, where paths into the
+    /// yard tend to dead-end. It isn't filtered by plot: being outside the fence, it can count as the next plot's.
     /// </summary>
-    private static Vector3? PlacardOf(int plotIndex, Vector3 near)
+    private static Vector3? PlacardNear(Vector3 patch, Vector3 player)
         => Plugin.ObjectTable
-            .Where(o => o.BaseId == PlacardBaseId && Garden.PlotAt(o.Position) == plotIndex)
-            .OrderBy(o => Garden.FlatDistance(o.Position, near))
+            .Where(o => o.BaseId == PlacardBaseId
+                     && (Garden.FlatDistance(o.Position, patch) <= PlacardSearchRange
+                      || Garden.FlatDistance(o.Position, player) <= PlacardSearchRange))
+            .OrderBy(o => Garden.FlatDistance(o.Position, patch))
             .Select(o => (Vector3?)o.Position)
             .FirstOrDefault();
+
+    /// <summary>
+    /// How close (flat yalms) the path from 'from' comes to the nearest area to avoid; float.MaxValue if none.
+    /// An area the character is standing in right now is left out: it has to be able to walk out of it.
+    /// </summary>
+    private static float Clearance(Vector3 from, List<Vector3> path, List<Vector3> avoids)
+    {
+        var clearance = float.MaxValue;
+        foreach (var avoid in avoids)
+        {
+            if (Garden.FlatDistance(avoid, from) < AvoidRadius)
+                continue;
+
+            var previous = from;
+            foreach (var point in path)
+            {
+                clearance = MathF.Min(clearance, FlatDistanceToSegment(avoid, previous, point));
+                previous  = point;
+            }
+        }
+
+        return clearance;
+    }
+
+    private static float FlatDistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
+    {
+        var ab = new Vector2(b.X - a.X, b.Z - a.Z);
+        var ap = new Vector2(p.X - a.X, p.Z - a.Z);
+        var lengthSquared = ab.LengthSquared();
+        var t = lengthSquared > 0.0001f ? Math.Clamp(Vector2.Dot(ap, ab) / lengthSquared, 0f, 1f) : 0f;
+        return Vector2.Distance(ap, ab * t);
+    }
 
     private static float PathLength(Vector3 from, List<Vector3> path)
     {
