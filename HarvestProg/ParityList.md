@@ -183,15 +183,45 @@ Actions run **sequentially** and can be cancelled at any time with the **"Abort 
 - [x] Clicks through the crop status dialogue ("<crop> — This crop is ready to be harvested.") after each bed
 
 #### "Start Harvest"
+
+Runs through every character that has **include in rotation** ticked, starting with the current character.
+Items marked *(added)* are steps Claude extrapolated as needed to make the run work; edit or remove freely.
+
+**Before starting** *(added)*
+
+- [ ] Only characters in the rotation, and only houses with at least one **registered** garden patch
+  - [ ] A house with unregistered patches gets a chat note to run **Scan crops** there first, and is skipped
+- [ ] Check the inventory has what the run needs: **Fishmeal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting
+  - [ ] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run)
+- [ ] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail)*
+
 1. [ ] Teleports to the first house on the housing list of current character
-2. [ ] Paths towards registered garden patches using vnavmesh
+   - [ ] Use Lifestream to get there, including travelling to the house's world first *(added)*
+   - [ ] Wait until the character is standing in the house's ward *(added)*
+2. [ ] Paths towards registered garden patches using vNavmesh
+   - [ ] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
 3. [ ] Interact with each plot on the garden patch
-    - [ ] Ignore patches that are harvest locked and fully grown
-    - if Not Harvestable
-      - [ ] Fertilize and Water each plot
-    - If Harvestaqble
-      -[ ] Harvest
-      - [ ] Replant with current seed/soil then Fertilize and water
-4. Repeat for the next house on the list
-5. When all houses are finished log into the next character on the list
-6. Wait for log-in and repeat starting from 1
+   - [ ] Ignore patches that are harvest locked and fully grown
+   - [ ] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(added; same as Scan Crops)*
+   - [ ] Click through the crop status dialogue, then read the crop menu to see which case applies *(added)*
+   - If **not harvestable**:
+     - [ ] Fertilize and water each plot
+       - [ ] Fertilize: "Fertilize Crop", then pick Fishmeal from the item list *(added)*
+       - [ ] Water: "Tend Crop" *(added)*
+   - If **harvestable**:
+     - [ ] Harvest
+     - [ ] Replant with current seed / soil, then fertilize and water
+       - [ ] Use **Next Seed** / **Next Soil** if set, otherwise the current ones; they become the new **Current Seed** / **Current Soil** *(added; also ticks off the two open items under 3.2 Garden Patch Window)*
+       - [ ] Plant via the planting window (pick soil, then seed) *(added)*
+   - If **empty** *(added)*:
+     - [ ] Plant **Next Seed** / **Next Soil**, then fertilize and water
+   - If **withered** *(added)*:
+     - [ ] Remove the dead crop, then plant like an empty bed
+   - [ ] Update the plot's stored state after each step: stage, last watered, last fertilized, seed / soil *(added)*
+4. [ ] Repeat for the next house on the list
+5. [ ] When all houses are finished, log into the next character on the list
+   - [ ] Reuse **Log in to character** (Lifestream) *(added)*
+6. [ ] Wait for log-in and repeat starting from 1
+7. [ ] After the last character, print a summary in chat: plots harvested / replanted / watered, and anything skipped and why *(added)*
+
+- [ ] "Abort Actions" stops the run at any point *(added; same as the other actions)*
