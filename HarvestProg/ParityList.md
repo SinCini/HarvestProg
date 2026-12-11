@@ -207,7 +207,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 
 1. [x] Teleports to the first house on the housing list of current character
    - [x] Teleport directly to the estate *(added; picks the house's entry in the game's own Teleport list, like clicking it in the Teleport window; costs gil the same way)*
-     - [x] **Always teleport to the house first**, even when already in the house'''s ward, so every house starts from the estate'''s entrance and the walk goes into the estate before pathing to the patches *(config window setting, on by default; off = a character already in the ward walks from where it stands. If the teleport can'''t happen there, it walks from where it stands)*
+     - [x] **Always teleport to the house first**, even when already in the house's ward, so every house starts from the estate's entrance and the walk goes into the estate before pathing to the patches *(config window setting, on by default; off = a character already in the ward walks from where it stands. If the teleport can't happen there, it walks from where it stands)*
    - [x] Fall back to Lifestream when the character is on another world, the house isn't in the Teleport list, or the teleport doesn't happen *(added; Lifestream's address travel changes world first. Each house's world is read from the game's estate list once the character is logged in)*
    - [x] Wait until the character is standing in the house's ward *(added; a house Lifestream can't reach is skipped and listed)*
 2. [x] Paths towards registered garden patches using vNavmesh
