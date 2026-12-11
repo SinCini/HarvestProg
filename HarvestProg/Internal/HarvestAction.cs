@@ -353,6 +353,11 @@ internal static unsafe class HarvestAction
         string Bed() => $"{patch.Name} bed {current.Plot + 1}";
         CropPlot Plot() => patch.Plots[current.Plot];
 
+        // True when the bed needs no watering (done this visit, or watered in the last 10 minutes), so after
+        // fertilizing there's nothing left to do and the bed needn't be looked at again.
+        bool WateringDone()
+            => visit.Watered || (Plot().LastWatered is { } watered && DateTime.UtcNow - watered < RecentlyWatered);
+
         // Ends this bed's visit: close what's open, then go on with the next bed.
         void FinishBed()
         {
@@ -702,6 +707,7 @@ internal static unsafe class HarvestAction
                 case Choice.Tend:
                     ++result.Watered;
                     visit.Watered = true;
+                    bedDone       = true; // watering is always the last thing a bed needs: no final look
                     break;
                 case Choice.Remove:
                     ++result.Removed;
@@ -870,6 +876,7 @@ internal static unsafe class HarvestAction
             if (InteractionErrors.AlreadyFertilizedSince(stateSince))
             {
                 Plugin.Log.Information($"{Bed()}: already sufficiently fertilized; skipping fertilizing.");
+                bedDone = WateringDone();
                 SetState(BedState.Close);
                 return false;
             }
@@ -915,6 +922,7 @@ internal static unsafe class HarvestAction
                     {
                         ++result.Fertilized;
                         config.Save();
+                        bedDone = WateringDone(); // nothing left after this, so no final look at the bed
                         SetState(BedState.Close);
                         return false;
                     }
