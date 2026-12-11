@@ -59,12 +59,13 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan TeleportTimeout      = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ArrivalGrace       = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan BedsLoadTimeout    = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan MenuTimeout        = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan MenuTimeout        = TimeSpan.FromSeconds(10); // per try; a dialogue click restarts it
+    private static readonly TimeSpan MenuSettle         = TimeSpan.FromMilliseconds(400); // menu on screen before picking
     private static readonly TimeSpan ChoiceTimeout      = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan BusyTimeout        = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan SettleTime         = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan WindowTimeout      = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan DoneTimeout        = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan SettleTime         = TimeSpan.FromSeconds(1.5); // quiet time after an action before interacting again
+    private static readonly TimeSpan WindowTimeout      = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan DoneTimeout        = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(700);
     private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
 
@@ -323,6 +324,7 @@ internal static unsafe class HarvestAction
         var choice     = Choice.None;
         var lastClick  = DateTime.MinValue;
         DateTime? quietSince = null;
+        DateTime? menuSince  = null; // when the crop menu was first seen this try
         var approach   = new Approach();
 
         void SetState(BedState next)
@@ -448,12 +450,21 @@ internal static unsafe class HarvestAction
                     }
 
                     // The crop status dialogue ("<crop> / This crop is doing well.") can come first: click it on.
+                    // The game is responding, so the wait for the menu starts over.
                     if (ScanCropsAction.AdvanceDialogue(ref lastClick))
+                    {
+                        stateSince = now;
+                        menuSince  = null;
                         return false;
+                    }
 
+                    // The menu can show up before its options are filled in: wait until it has been on screen for
+                    // a moment and has options this knows, then pick.
                     if (ScanCropsAction.IsVisible(CropMenu))
                     {
-                        Choose();
+                        menuSince ??= now;
+                        if (now - menuSince >= MenuSettle && Choose(lastTry: now - menuSince > MenuTimeout))
+                            menuSince = null;
                         return false;
                     }
 
@@ -522,10 +533,14 @@ internal static unsafe class HarvestAction
         });
 
         // Reads the crop menu's options and picks the next thing this bed needs (or finishes the bed).
-        void Choose()
+        // Returns false (try again next frame) while the menu has no options this knows yet, unless lastTry.
+        bool Choose(bool lastTry)
         {
             var plot    = Plot();
             var addon   = Plugin.GameGui.GetAddonByName<AddonSelectString>(CropMenu);
+            if (addon == null)
+                return false;
+
             var options = new List<string>();
             for (var i = 0; i < addon->PopupMenu.PopupMenu.EntryCount; ++i)
                 options.Add(addon->PopupMenu.PopupMenu.EntryNames[i].ToString());
@@ -537,7 +552,18 @@ internal static unsafe class HarvestAction
             var tend      = Find(TendOption);
             var remove    = Find(RemoveOption);
 
-            Plugin.Log.Debug($"{Bed()}: menu options [{string.Join(", ", options)}].");
+            if (harvest < 0 && plant < 0 && tend < 0 && remove < 0)
+            {
+                if (!lastTry)
+                    return false;
+
+                Plugin.Log.Warning($"{Bed()}: the crop menu had no known options [{string.Join(", ", options)}].");
+                result.Skipped.Add($"{Bed()}: its menu didn't show the usual options, so it was skipped.");
+                FinishBed();
+                return true;
+            }
+
+            Plugin.Log.Information($"{Bed()}: menu options [{string.Join(", ", options)}].");
 
             // What to plant if this bed is (or becomes) empty: the picked "Next" ones, otherwise what's in it now.
             // Decided while looking at the bed, before a harvest empties it (the stored seed survives the harvest).
@@ -599,7 +625,7 @@ internal static unsafe class HarvestAction
             if (pick < 0)
             {
                 FinishBed();
-                return;
+                return true;
             }
 
             ((AtkUnitBase*)addon)->FireCallbackInt(pick);
@@ -611,6 +637,7 @@ internal static unsafe class HarvestAction
                 Choice.Fertilize => BedState.Fertilizing,
                 _                => BedState.AfterChoice,
             });
+            return true;
         }
 
         // Harvest / Tend / Remove: wait until the game is done (answering yes to a confirmation), then count it.
