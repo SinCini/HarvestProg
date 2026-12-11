@@ -60,18 +60,19 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan ArrivalGrace       = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan BedsLoadTimeout    = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MenuTimeout        = TimeSpan.FromSeconds(10); // per try; a dialogue click restarts it
-    private static readonly TimeSpan MenuSettle         = TimeSpan.FromMilliseconds(400); // menu on screen before picking
+    private static readonly TimeSpan MenuSettle         = TimeSpan.FromMilliseconds(200); // menu on screen before picking
     private static readonly TimeSpan ChoiceTimeout      = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan BusyTimeout        = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan SettleTime         = TimeSpan.FromSeconds(1.5); // quiet time after an action before interacting again
+    private static readonly TimeSpan SettleTime         = TimeSpan.FromSeconds(0.75); // quiet time after an action before interacting again
     private static readonly TimeSpan WindowTimeout      = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan DoneTimeout        = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(700);
-    private static readonly TimeSpan PlantSettle        = TimeSpan.FromSeconds(1);    // planting window up before picking
-    private const int ConfirmSteps = 5; // PlantStepWait steps to wait for "Prepare the bed...?" after confirming
-    private static readonly TimeSpan PlantStepWait      = TimeSpan.FromSeconds(1.2);
-    private static readonly TimeSpan PlantAnimation     = TimeSpan.FromSeconds(4);   // after "You plant seeds..."
-    private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(350);
+    private static readonly TimeSpan PlantSettle        = TimeSpan.FromSeconds(0.5);  // planting window up before picking
+    private const int ConfirmSteps = 10;// PlantStepWait steps to wait for "Prepare the bed...?" after confirming
+    private static readonly TimeSpan PlantStepWait      = TimeSpan.FromSeconds(0.6);
+    private static readonly TimeSpan PlantAnimation     = TimeSpan.FromSeconds(2);   // after "You plant seeds..."
+    private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(0.75);
+    private static readonly TimeSpan RecentlyWatered    = TimeSpan.FromMinutes(10); // no watering if watered this recently
 
     public static void Enqueue(Plugin plugin, HarvestSummary summary)
     {
@@ -619,7 +620,12 @@ internal static unsafe class HarvestAction
                         summary.Notes.Add(NoFishmealNote);
                 }
 
-                if (pick < 0 && !visit.Watered)
+                // Watered in the last 10 minutes (by hand, an earlier run, or planting just now): no need again.
+                var recentlyWatered = plot.LastWatered is { } watered && DateTime.UtcNow - watered < RecentlyWatered;
+                if (recentlyWatered && !visit.Watered)
+                    Plugin.Log.Information($"{Bed()}: watered {(DateTime.UtcNow - plot.LastWatered!.Value).TotalMinutes:0.#} min ago; skipping watering.");
+
+                if (pick < 0 && !visit.Watered && !recentlyWatered)
                     pick = Pick(tend, Choice.Tend);
             }
             else if (remove >= 0)
