@@ -158,6 +158,7 @@ internal static unsafe class HarvestAction
         var mode      = Travel.None;
         var started   = DateTime.MinValue;
         var seenBusy  = false; // Lifestream said it's busy / the teleport cast or zoning started
+        DateTime? travelWaitSince = null; // waiting for the character to be in the world
         DateTime? idleSince = null;
 
         bool Arrived()
@@ -191,6 +192,19 @@ internal static unsafe class HarvestAction
             var now = DateTime.UtcNow;
             if (mode == Travel.None)
             {
+                // Nothing that uses the game's UI until the character is standing in the world (right after a
+                // log-in or a zone change the Teleport list isn't set up yet, and reading it crashed the game).
+                if (!LogInAction.IsInWorld())
+                {
+                    travelWaitSince ??= now;
+                    if (now - travelWaitSince > TimeSpan.FromMinutes(1))
+                    {
+                        result.Skipped.Add("The character never finished loading in; the whole house was skipped.");
+                        return true;
+                    }
+                    return false;
+                }
+
                 if (IsAtHouse(house))
                     return Arrived();
 
@@ -270,6 +284,10 @@ internal static unsafe class HarvestAction
     /// </summary>
     private static bool TryTeleportToEstate(HouseEntry house)
     {
+        // Same check as before starting to travel: the Teleport list only exists once the character is in the world.
+        if (!LogInAction.IsInWorld())
+            return false;
+
         var telepo = Telepo.Instance();
         if (telepo == null)
             return false;
@@ -731,6 +749,22 @@ internal static unsafe class HarvestAction
         {
             var plot  = Plot();
             var agent = AgentHousingPlant.Instance();
+
+            // "You plant seeds in the ..." already came (CropWatcher records it): the bed is planted, whoever
+            // filled in the Gardening window. Another plugin (e.g. YesAlready / Pandora's Box) can finish it before
+            // this even sees the window, which used to be reported as "the Gardening window didn't open".
+            if (phase != Phase.WaitDone && plot.Stage == PlantStage.Growing && plot.LastWatered >= stateSince)
+            {
+                Plugin.Log.Information($"{Bed()}: planted (the Gardening window was completed without this plugin).");
+                plot.SeedItemId = visit.Seed != 0 ? visit.Seed : plot.SeedItemId;
+                plot.SoilItemId = visit.Soil != 0 ? visit.Soil : plot.SoilItemId;
+                visit.PlantTried = true;
+                ++result.Planted;
+                holdUntil = now + PlantAnimation;
+                config.Save();
+                SetState(BedState.Close);
+                return false;
+            }
             switch (phase)
             {
                 case Phase.WaitWindow:

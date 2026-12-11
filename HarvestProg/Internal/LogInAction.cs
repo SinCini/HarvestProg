@@ -137,21 +137,52 @@ internal static unsafe class LogInAction
         });
 
         DateTime? loginStarted = null;
+        DateTime? inWorldSince = null;
         runner.Enqueue($"Waiting for {name} to log in", () =>
         {
-            loginStarted ??= DateTime.UtcNow;
+            var now = DateTime.UtcNow;
+            loginStarted ??= now;
 
+            // The character's data is loaded well before the character is standing in the world. Using the game's
+            // UI then (e.g. the Teleport list) crashed the game, so wait until the character has been in the world,
+            // with nothing loading or busy, for InWorldSettle.
             var player = Plugin.PlayerState;
-            if (player.IsLoaded && player.ContentId == character.ContentId && !LifestreamIpc.IsBusy())
+            if (player.IsLoaded && player.ContentId == character.ContentId && !LifestreamIpc.IsBusy() && IsInWorld())
             {
-                Plugin.ChatGui.Print($"[HarvestProg] Logged in to {name}.");
-                return true;
+                inWorldSince ??= now;
+                if (now - inWorldSince >= InWorldSettle)
+                {
+                    Plugin.ChatGui.Print($"[HarvestProg] Logged in to {name}.");
+                    return true;
+                }
+            }
+            else
+            {
+                inWorldSince = null;
             }
 
             if (DateTime.UtcNow - loginStarted > LogInTimeout)
                 runner.Abort($"{name} still wasn't logged in after {LogInTimeout.TotalMinutes} minutes.");
             return false;
         });
+    }
+
+    private static readonly TimeSpan InWorldSettle = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// True when the logged-in character is standing in the world: the character exists, nothing is loading or
+    /// busy, and the game's HUD is up. Before that, the game's UI data (e.g. the Teleport list) may not exist yet.
+    /// </summary>
+    internal static bool IsInWorld()
+        => Plugin.ClientState.IsLoggedIn
+        && Plugin.ObjectTable.LocalPlayer != null
+        && !IsBusy()
+        && IsAddonVisible("NamePlate");
+
+    private static bool IsAddonVisible(string name)
+    {
+        var addon = Plugin.GameGui.GetAddonByName<AtkUnitBase>(name);
+        return addon != null && addon->IsVisible;
     }
 
     /// <summary>True while the game won't let the character do anything else (menu, event, cast, zoning...).</summary>
