@@ -516,10 +516,16 @@ internal static unsafe class HarvestAction
                 case BedState.WaitMenu:
                 {
                     // "Unable to execute action from this location": walk closer to this bed and try again.
-                    if (InteractionErrors.TooFarSince(stateSince))
+                    // "Unable to execute action from this location" (too far) or "You must be within the estate"
+                    // (standing outside its fence): walk closer to the bed. When outside, approach it from the
+                    // estate's side (towards its map marker), not from where the character stands.
+                    var outsideEstate = InteractionErrors.OutsideEstateSince(stateSince);
+                    if (InteractionErrors.TooFarSince(stateSince) || outsideEstate)
                     {
                         var bed        = Plugin.ObjectTable.FirstOrDefault(o => o.EntityId == current.EntityId);
                         var standingAt = Plugin.ObjectTable.LocalPlayer?.Position ?? default;
+                        if (outsideEstate && bed != null && Garden.MarkerOf(Garden.PlotAt(bed.Position)) is { } inside)
+                            standingAt = inside;
                         if (bed == null || !approach.Start(bed.Position, standingAt))
                         {
                             result.Skipped.Add($"{Bed()}: still out of reach after walking closer, so it was skipped.");

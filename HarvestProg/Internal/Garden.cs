@@ -49,6 +49,27 @@ internal static unsafe class Garden
     public static float FlatDistance(Vector3 a, Vector3 b)
         => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
+    /// <summary>
+    /// The 0-based plot the character is standing inside, as the game sees it (within the estate's boundary),
+    /// or -1 when on the street / not in a ward. Unlike PlotAt this is exact, but only for the character itself.
+    /// </summary>
+    public static int CurrentPlot()
+    {
+        var housing = HousingManager.Instance();
+        return housing == null ? -1 : housing->GetCurrentPlot();
+    }
+
+    /// <summary>The map marker of a plot (0-based): in the estate's yard, in front of the house. Null outside a ward.</summary>
+    public static Vector3? MarkerOf(int plotIndex)
+    {
+        var outdoor = Outdoor();
+        if (outdoor == null || plotIndex < 0 || plotIndex >= outdoor->HousingMapMarkerInfos.Length)
+            return null;
+
+        var marker = outdoor->HousingMapMarkerInfos[plotIndex];
+        return new Vector3(marker.X, marker.Y, marker.Z);
+    }
+
     /// <summary>The 0-based plot whose map marker is closest to a position, or -1 outside a ward.</summary>
     public static int PlotAt(Vector3 position)
     {

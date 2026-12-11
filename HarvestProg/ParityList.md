@@ -211,10 +211,12 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - [x] Wait until the character is standing in the house's ward *(added; a house Lifestream can't reach is skipped and listed)*
 2. [x] Paths towards registered garden patches using vNavmesh
    - [x] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
+     - [x] Walk **into the estate first** (towards the plot's map marker in the yard) and only then path to the garden patch; prefer standing spots on the patch's inner side, and only accept a spot the game says is inside the estate *(a spot outside the fence is dropped and the walk re-enters; also in Scan Crops)*
 3. [x] Interact with each plot on the garden patch
    - [x] Ignore patches that are harvest locked and fully grown
      - [x] **Harvest Locked** plots are never harvested, replanted or removed; they're only fertilized and watered, and only while **not fully grown**. A fully grown locked plot is skipped entirely
    - [x] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(added; same as Scan Crops; a bed still out of reach is skipped and listed)*
+   - [x] Error catching: "Unable to execute command. You must be within the estate." | path closer to the bed from the estate's side (towards its map marker) *(same handling in Scan Crops)*
    - [x] Click through the crop status dialogue, then read the crop menu to see which case applies *(added; menu options are matched in English for now)*
    - If **not harvestable**:
      - [x] Fertilize and water each plot

@@ -47,6 +47,12 @@ internal static unsafe class ScanCropsAction
     private const int   MaxInteractTries = 3;
 
     private static readonly TimeSpan WalkTimeout      = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan EnterTimeout     = TimeSpan.FromSeconds(30); // walking into the estate
+    private static readonly TimeSpan EnterGrace       = TimeSpan.FromMilliseconds(500);
+
+    // A standing spot counts as on the "inner" side of a patch (towards the house, away from the estate's fence)
+    // when it's no farther from the plot's map marker than the patch itself, give or take this much.
+    private const float InnerSideMargin = 0.5f;
     private static readonly TimeSpan BedsLoadTimeout  = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MenuTimeout      = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ChatWait         = TimeSpan.FromMilliseconds(600);
@@ -208,15 +214,17 @@ internal static unsafe class ScanCropsAction
             .OrderByDescending(o => o.EntityId) // same bed order as Garden.BedsAt: highest entity id = bed 1
             .ToList();
 
-    private enum WalkState { Plan, Pathfinding, Walking, Rebuilding }
+    private enum WalkState { EnterEstate, Plan, Pathfinding, Walking, Rebuilding }
 
     /// <summary>One way to try reaching a standing spot: straight there, or first to a detour point and then on.</summary>
     private readonly record struct Route(Vector3 Spot, Vector3? Via);
 
     /// <summary>A pathfound route, with how far it keeps from the areas to avoid.</summary>
-    private readonly record struct Candidate(Route Route, List<Vector3> Path, bool OnPlot, float Clearance, float Length);
+    private readonly record struct Candidate(Route Route, List<Vector3> Path, bool OnPlot, bool Inner, float Clearance, float Length);
 
     // Walking to a patch, keeping to the estate's own plot where possible:
+    //   EnterEstate: not inside the estate yet (as the game sees it): walk into it first, towards the plot's map
+    //                marker in the yard, and plan only once inside, so the spot can't end up outside the fence,
     //   Plan:        pick standing spots all around the patch, snapped to where the character can really stand
     //                (vNavmesh's nearest point on its navmesh),
     //   Pathfinding: ask vNavmesh for a path to every spot, without moving yet. Every path is checked here against
@@ -224,8 +232,10 @@ internal static unsafe class ScanCropsAction
     //                spot where the character got stuck. vNavmesh's navmesh thinks those are passable, so its own
     //                paths can't be trusted to keep out of them. If every direct path goes through one, the spots
     //                are tried again by way of detour points around it.
-    //                Of the paths that keep clear, the shortest one that stays on the plot wins,
+    //                Of the paths that keep clear, the shortest one that stays on the plot wins, preferring spots on
+    //                the patch's inner side (towards the house, away from the fence),
     //   Walking:     walk to that ONE spot. Arrival means "at that spot", not just "near the patch":
+    //                and inside the estate as the game sees it; a spot outside it is dropped and the walk re-enters.
     //                near the patch can also be the other side of the estate's fence.
     //   Rebuilding:  the fence / dead-end problem keeps coming back (RebuildAfterStuck dead ends, or no way found
     //                at all): the navmesh is probably stale, so have vNavmesh rebuild it, wait for that, and start
@@ -258,6 +268,12 @@ internal static unsafe class ScanCropsAction
         var progressPos = Vector3.Zero;
         var stuckCount  = 0;
         var rebuildAt   = DateTime.MinValue;
+
+        // Entering the estate before planning (see EnterEstate).
+        var enterChecked = false;
+        var enterStarted = DateTime.MinValue;
+        var enterTarget  = Vector3.Zero;
+        var enterTries   = 0;
 
         // Has vNavmesh rebuild the navmesh and forgets everything learnt from the old one.
         // False if it's been done already this scan or couldn't be started.
@@ -323,11 +339,11 @@ internal static unsafe class ScanCropsAction
                 state   = WalkState.Plan;
             }
 
-            // Already standing beside the patch, on the house's own plot (so inside its fence): no walk needed.
+            // Already standing beside the patch, inside the estate (as the game sees it): no walk needed.
             // Only checked before the first plan; once walking, arrival means reaching the chosen spot.
             if (state == WalkState.Plan && plans == 0
              && Garden.FlatDistance(player.Position, centre) <= CloseEnough
-             && Garden.PlotAt(player.Position) == plotIndex)
+             && Garden.CurrentPlot() == plotIndex)
                 return true;
 
             if (now - started > WalkTimeout)
@@ -341,8 +357,60 @@ internal static unsafe class ScanCropsAction
             if (!NavmeshIpc.IsReady())
                 return false;
 
+            // Not inside the estate yet (on the street, or on another plot): first walk into it, towards the plot's
+            // map marker in the yard, and only plan the way to the patch once the game says we're inside. Planning
+            // from the street could pick a spot by the patch on the outside of the estate's fence.
+            if (!enterChecked)
+            {
+                enterChecked = true;
+                if (Garden.CurrentPlot() != plotIndex && Garden.MarkerOf(plotIndex) is { } marker)
+                {
+                    enterTarget  = NavmeshIpc.NearestPoint(marker, SpotSnapRange, 3f) ?? marker;
+                    enterStarted = now;
+                    NavmeshIpc.MoveCloseTo(enterTarget, 1f);
+                    state = WalkState.EnterEstate;
+                    Plugin.Log.Information($"Walking to {patch.Name}: entering the estate first (towards {enterTarget}).");
+                    return false;
+                }
+            }
+
             switch (state)
             {
+                case WalkState.EnterEstate:
+                {
+                    if (Garden.CurrentPlot() == plotIndex)
+                    {
+                        NavmeshIpc.Stop();
+                        Plugin.Log.Information($"Walking to {patch.Name}: inside the estate; planning the way to the patch.");
+                        started = now; // the walk to the patch gets its own time
+                        state   = WalkState.Plan;
+                        return false;
+                    }
+
+                    if (now - enterStarted > EnterTimeout)
+                    {
+                        NavmeshIpc.Stop();
+                        Plugin.Log.Warning($"Walking to {patch.Name}: didn't get inside the estate; planning from here.");
+                        state = WalkState.Plan;
+                        return false;
+                    }
+
+                    if (now - enterStarted < EnterGrace || NavmeshIpc.IsMoving())
+                        return false;
+
+                    // Stopped without getting in (blocked, interrupted): try once more, then plan from here.
+                    if (++enterTries <= 1)
+                    {
+                        NavmeshIpc.MoveCloseTo(enterTarget, 1f);
+                        enterStarted = now;
+                        return false;
+                    }
+
+                    Plugin.Log.Warning($"Walking to {patch.Name}: couldn't walk into the estate; planning from here.");
+                    state = WalkState.Plan;
+                    return false;
+                }
+
                 case WalkState.Plan:
                 {
                     if (++plans > MaxWalkTries)
@@ -423,6 +491,7 @@ internal static unsafe class ScanCropsAction
                     var path    = reaches ? result! : new List<Vector3>();
                     candidates.Add(new Candidate(route, path,
                         reaches && StaysOnPlot(path, plotIndex),
+                        Garden.MarkerOf(plotIndex) is not { } marker || Garden.FlatDistance(route.Spot, marker) <= Garden.FlatDistance(centre, marker) + InnerSideMargin,
                         reaches ? Clearance(player.Position, path, avoids) : 0f,
                         reaches ? PathLength(player.Position, path) : float.MaxValue));
 
@@ -468,6 +537,7 @@ internal static unsafe class ScanCropsAction
                     var best = (clear.Count > 0 ? clear : reachable)
                         .OrderByDescending(c => clear.Count > 0 ? 0f : c.Clearance)
                         .ThenByDescending(c => c.OnPlot)
+                        .ThenByDescending(c => c.Inner)
                         .ThenBy(c => c.Length)
                         .FirstOrDefault();
                     if (best.Path == null || best.Path.Count == 0)
@@ -528,7 +598,19 @@ internal static unsafe class ScanCropsAction
                     }
 
                     if (Garden.FlatDistance(player.Position, chosen!.Value.Spot) <= AtSpotRange)
-                        return true;
+                    {
+                        // Only a spot inside the estate will do: from outside its fence the game refuses to tend
+                        // ("You must be within the estate"). The game knows exactly; the plan could only estimate.
+                        if (Garden.CurrentPlot() == plotIndex)
+                            return true;
+
+                        Plugin.Log.Information($"Walking to {patch.Name}: spot {chosen.Value.Spot} is outside the estate; trying another.");
+                        badSpots.Add(chosen.Value.Spot);
+                        enterChecked = false; // walk back into the estate before planning again
+                        enterTries   = 0;
+                        state = WalkState.Plan;
+                        return false;
+                    }
 
                     // Stopped before the spot (blocked, interrupted...): try the same route again once,
                     // then give the spot up and plan again with the other spots.
@@ -725,10 +807,16 @@ internal static unsafe class ScanCropsAction
                 case BedState.WaitMenu:
                 {
                     // "Unable to execute action from this location": walk closer to this bed and try again.
-                    if (InteractionErrors.TooFarSince(stateSince))
+                    // "Unable to execute action from this location" (too far) or "You must be within the estate"
+                    // (standing outside its fence): walk closer to the bed. When outside, approach it from the
+                    // estate's side (towards its map marker), not from where the character stands.
+                    var outsideEstate = InteractionErrors.OutsideEstateSince(stateSince);
+                    if (InteractionErrors.TooFarSince(stateSince) || outsideEstate)
                     {
                         var bed = Plugin.ObjectTable.FirstOrDefault(o => o.EntityId == current.EntityId);
                         var standingAt = Plugin.ObjectTable.LocalPlayer?.Position ?? default;
+                        if (outsideEstate && bed != null && Garden.MarkerOf(Garden.PlotAt(bed.Position)) is { } inside)
+                            standingAt = inside;
                         if (bed == null || !approach.Start(bed.Position, standingAt))
                         {
                             runner.Abort($"bed {current.Plot + 1} of {patch.Name} is still out of reach after walking closer {approach.Attempts} time(s).",

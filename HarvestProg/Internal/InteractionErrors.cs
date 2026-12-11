@@ -11,6 +11,7 @@ namespace HarvestProg.Internal;
 /// Notices when the game refuses an interaction:
 ///   "Unable to execute action from this location."    (standing in the wrong place: TooFarSince)
 ///   "This crop has already been sufficiently fertilized." (AlreadyFertilizedSince)
+///   "Unable to execute command. You must be within the estate." (OutsideEstateSince)
 ///
 /// The game shows these as the red error text in the middle of the screen (an "error toast") and may also
 /// print them in chat, so both are watched. Every action that paths somewhere and then interacts
@@ -30,7 +31,8 @@ internal sealed class InteractionErrors : IDisposable
 
     private static readonly Watched TooFar            = new("Unable to execute action from this location");
     private static readonly Watched AlreadyFertilized = new("This crop has already been sufficiently fertilized");
-    private static readonly Watched[] All             = [TooFar, AlreadyFertilized];
+    private static readonly Watched OutsideEstate     = new("Unable to execute command. You must be within the estate");
+    private static readonly Watched[] All             = [TooFar, AlreadyFertilized, OutsideEstate];
 
     public InteractionErrors()
     {
@@ -60,6 +62,10 @@ internal sealed class InteractionErrors : IDisposable
     /// <summary>True if the game said "This crop has already been sufficiently fertilized." at or after since.</summary>
     public static bool AlreadyFertilizedSince(DateTime since)
         => AlreadyFertilized.LastSeen >= since;
+
+    /// <summary>True if the game said "You must be within the estate" (standing outside its fence) at or after since.</summary>
+    public static bool OutsideEstateSince(DateTime since)
+        => OutsideEstate.LastSeen >= since;
 
     private static void Check(string text)
     {
