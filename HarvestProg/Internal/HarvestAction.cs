@@ -68,7 +68,7 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan DoneTimeout        = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(700);
     private static readonly TimeSpan PlantSettle        = TimeSpan.FromSeconds(1);    // planting window up before picking
-    private static readonly TimeSpan ConfirmWait        = TimeSpan.FromSeconds(3);    // for the "Prepare the bed...?" question
+    private const int ConfirmSteps = 5; // PlantStepWait steps to wait for "Prepare the bed...?" after confirming
     private static readonly TimeSpan PlantStepWait      = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
 
@@ -706,12 +706,13 @@ internal static unsafe class HarvestAction
             return false;
         }
 
-        // "Plant Seeds": put the soil and seed into the planting window, confirm, and answer the game's
-        // "Prepare the bed with <soil> and <seed>?" - but only yes if it names exactly those two items.
-        // Two ways of putting the items in are tried, logged to /xllog each time:
-        //   1. fill in the planting agent's selected items (from the items it offers, or straight from the inventory);
-        //   2. if the game doesn't ask to confirm, hand the soil, then the seed, over the way clicking them in the
-        //      inventory does (the same callback that works for fertilizing), then confirm again.
+        // "Plant Seeds" opens the Gardening window (HousingGardening) with two slots, soil and seed. Clicking a slot
+        // puts the inventory into "pick an item" mode, like "Fertilize Crop" does, and the picked item goes to the
+        // planting agent's inventory callback. So, one step at a time (each logged to /xllog with the agent state):
+        //   1. hand the soil over, 2. hand the seed over (the same callback that works for fertilizing);
+        //   3. if the agent didn't take them that way, fill in its selected items directly;
+        //   4. confirm, and answer the game's "Prepare the bed with <soil> and <seed>?" - but only yes if it
+        //      names exactly those two items.
         bool Planting(DateTime now)
         {
             var plot  = Plot();
@@ -724,11 +725,11 @@ internal static unsafe class HarvestAction
                     {
                         plantWindowSince = null;
                         if (now - phaseSince > WindowTimeout)
-                            FailPlanting("the planting window didn't open");
+                            FailPlanting("the Gardening window didn't open");
                         return false;
                     }
 
-                    // The window is up; give the game a moment to fill in what it offers.
+                    // The window is up; give the game a moment to set it up.
                     plantWindowSince ??= now;
                     if (now - plantWindowSince < PlantSettle)
                         return false;
@@ -744,27 +745,10 @@ internal static unsafe class HarvestAction
                     seedSlot = FindInMainInventory(visit.Seed);
                     if (soilSlot == null || seedSlot == null)
                     {
-                        FailPlanting($"{Items.Name(soilSlot == null ? visit.Soil : visit.Seed)} isn't in the inventory");
+                        FailPlanting($"{Items.Name(soilSlot == null ? visit.Soil : visit.Seed)} isn't in the main inventory");
                         return false;
                     }
 
-                    // Prefer the agent's own offered entries; wait a little longer for them, then use the inventory slots.
-                    var soil = FindSelectable(agent, visit.Soil);
-                    var seed = FindSelectable(agent, visit.Seed);
-                    if ((soil == null || seed == null) && now - plantWindowSince < PlantSettle * 3)
-                        return false;
-
-                    LogAgent(agent, "planting (before)");
-                    var soilItem = soil ?? AsSelected(soilSlot.Value, visit.Soil);
-                    var seedItem = seed ?? AsSelected(seedSlot.Value, visit.Seed);
-                    agent->SelectedItems[0]  = soilItem;
-                    agent->SelectedItems[1]  = seedItem;
-                    agent->SelectedItems2[0] = soilItem;
-                    agent->SelectedItems2[1] = seedItem;
-                    Plugin.Log.Information($"{Bed()}: planting: selected {Items.Name(visit.Soil)} ({soilItem.InventoryType} #{soilItem.InventorySlot}) "
-                                         + $"and {Items.Name(visit.Seed)} ({seedItem.InventoryType} #{seedItem.InventorySlot}) "
-                                         + $"{(soil != null && seed != null ? "from the offered items" : "from the inventory")}; confirming.");
-                    agent->ConfirmSeedAndSoilSelection();
                     plantStep = 0;
                     SetPhase(Phase.WaitConfirm);
                     return false;
@@ -774,32 +758,50 @@ internal static unsafe class HarvestAction
                 {
                     if (!ScanCropsAction.IsVisible(Confirmation))
                     {
-                        if (now - phaseSince < ConfirmWait)
+                        // One step every PlantStepWait, so the game can take each item in.
+                        if (now - phaseSince < PlantStepWait)
                             return false;
 
-                        // No question yet: hand the items over like clicking them in the inventory, one per step.
                         switch (plantStep)
                         {
                             case 0:
-                                LogAgent(agent, "planting (no confirmation; handing the soil over)");
-                                agent->InventoryContextEvent.HandleCallback(soilSlot!.Value.Slot, soilSlot.Value.Type, 0, 0);
+                                LogAgent(agent, $"planting: handing over {Items.Name(visit.Soil)} ({soilSlot!.Value.Type} #{soilSlot.Value.Slot})");
+                                agent->InventoryContextEvent.HandleCallback(soilSlot.Value.Slot, soilSlot.Value.Type, 0, 0);
                                 break;
                             case 1:
-                                LogAgent(agent, "planting (handing the seed over)");
-                                agent->InventoryContextEvent.HandleCallback(seedSlot!.Value.Slot, seedSlot.Value.Type, 0, 0);
+                                LogAgent(agent, $"planting: handing over {Items.Name(visit.Seed)} ({seedSlot!.Value.Type} #{seedSlot.Value.Slot})");
+                                agent->InventoryContextEvent.HandleCallback(seedSlot.Value.Slot, seedSlot.Value.Type, 0, 0);
                                 break;
                             case 2:
-                                LogAgent(agent, "planting (confirming again)");
+                            {
+                                LogAgent(agent, "planting: after handing both over");
+                                if (!HasSelected(agent, visit.Soil) || !HasSelected(agent, visit.Seed))
+                                {
+                                    // The callback didn't fill the slots: put them in directly.
+                                    var soilItem = FindSelectable(agent, visit.Soil) ?? AsSelected(soilSlot!.Value, visit.Soil);
+                                    var seedItem = FindSelectable(agent, visit.Seed) ?? AsSelected(seedSlot!.Value, visit.Seed);
+                                    agent->SelectedItems[0]  = soilItem;
+                                    agent->SelectedItems[1]  = seedItem;
+                                    agent->SelectedItems2[0] = soilItem;
+                                    agent->SelectedItems2[1] = seedItem;
+                                    LogAgent(agent, "planting: filled the selected items directly");
+                                }
+
                                 agent->ConfirmSeedAndSoilSelection();
                                 break;
+                            }
                             default:
-                                LogAgent(agent, "planting (gave up)");
+                                // Waited PlantStepWait * (ConfirmSteps) for the question after confirming.
+                                if (plantStep < 2 + ConfirmSteps)
+                                    break;
+
+                                LogAgent(agent, "planting: no confirmation, gave up");
                                 FailPlanting("the game didn't ask to confirm the seed and soil");
                                 return false;
                         }
 
                         ++plantStep;
-                        phaseSince = now - ConfirmWait + PlantStepWait; // next step after PlantStepWait
+                        phaseSince = now;
                         return false;
                     }
 
@@ -938,8 +940,12 @@ internal static unsafe class HarvestAction
                 offered.Add($"{Items.Name(ItemIdAt(item.InventoryType, item.InventorySlot))} ({item.InventoryType} #{item.InventorySlot})");
             }
 
+            var selected = new List<string>();
+            foreach (var item in agent->SelectedItems)
+                selected.Add(item.ItemId == 0 ? "-" : $"{Items.Name(item.ItemId)} ({item.InventoryType} #{item.InventorySlot})");
+
             Plugin.Log.Information($"{Bed()}: {what}: plant agent state {agent->State}, plot type {agent->PlotType}, "
-                                 + $"offers [{string.Join(", ", offered)}].");
+                                 + $"offers [{string.Join(", ", offered)}], selected [{string.Join(", ", selected)}].");
         }
     }
 
@@ -957,6 +963,15 @@ internal static unsafe class HarvestAction
         }
 
         return null;
+    }
+
+    /// <summary>True if the planting agent has itemId among its selected items.</summary>
+    private static bool HasSelected(AgentHousingPlant* agent, uint itemId)
+    {
+        foreach (var item in agent->SelectedItems)
+            if (item.ItemId == itemId)
+                return true;
+        return false;
     }
 
     private static AgentHousingPlant.SelectedItem AsSelected((InventoryType Type, uint Slot) slot, uint itemId)
