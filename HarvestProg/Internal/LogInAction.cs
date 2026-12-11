@@ -29,6 +29,7 @@ internal static unsafe class LogInAction
         "SelectYesno",      // yes / no confirmations
         "ContextMenu",      // right-click menus
         "HousingGardening", // the seed / soil picker when planting
+        "HousingHarvest",   // the "obtained <crop>" window after harvesting
     };
 
     // Extra windows closed only while at a summoning bell (ConditionFlag.OccupiedSummoningBell).

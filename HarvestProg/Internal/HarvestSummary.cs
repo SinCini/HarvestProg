@@ -16,6 +16,8 @@ internal sealed class HarvestSummary
         public required string House     { get; init; }
 
         public int Harvested;
+        public int Planted;
+        public int Fertilized;
         public int Watered;
         public int Removed;   // withered crops cleared
         public int Untouched; // checked, nothing to do (e.g. locked and fully grown)
@@ -58,7 +60,8 @@ internal sealed class HarvestSummary
     {
         var skipped = Houses.Sum(h => h.Skipped.Count);
         var line = $"Harvest {(StoppedEarly != null ? "stopped early" : "finished")}: "
-                 + $"{Houses.Sum(h => h.Harvested)} harvested, {Houses.Sum(h => h.Watered)} watered, "
+                 + $"{Houses.Sum(h => h.Harvested)} harvested, {Houses.Sum(h => h.Planted)} planted, "
+                 + $"{Houses.Sum(h => h.Fertilized)} fertilized, {Houses.Sum(h => h.Watered)} watered, "
                  + $"{Houses.Sum(h => h.Removed)} withered removed across {Houses.Count} house(s)";
         return skipped > 0 ? $"{line}; {skipped} plot(s) need attention (see the Harvest Summary window)." : $"{line}.";
     }

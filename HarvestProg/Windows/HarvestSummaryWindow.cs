@@ -45,7 +45,8 @@ public class HarvestSummaryWindow : Window, IDisposable
         if (s.StoppedEarly != null)
             ImGui.TextColored(WarningColor, $"Stopped early: {s.StoppedEarly}");
 
-        ImGui.TextUnformatted($"Totals: {s.Houses.Sum(h => h.Harvested)} harvested, {s.Houses.Sum(h => h.Watered)} watered, "
+        ImGui.TextUnformatted($"Totals: {s.Houses.Sum(h => h.Harvested)} harvested, {s.Houses.Sum(h => h.Planted)} planted, "
+                            + $"{s.Houses.Sum(h => h.Fertilized)} fertilized, {s.Houses.Sum(h => h.Watered)} watered, "
                             + $"{s.Houses.Sum(h => h.Removed)} withered removed");
 
         foreach (var note in s.Notes)
@@ -65,7 +66,7 @@ public class HarvestSummaryWindow : Window, IDisposable
                 if (!node.Success)
                     continue;
 
-                ImGui.TextUnformatted($"Harvested {house.Harvested}, watered {house.Watered}, "
+                ImGui.TextUnformatted($"Harvested {house.Harvested}, planted {house.Planted}, fertilized {house.Fertilized}, watered {house.Watered}, "
                                    + $"withered removed {house.Removed}, nothing to do {house.Untouched}");
                 if (house.Skipped.Count == 0)
                     continue;

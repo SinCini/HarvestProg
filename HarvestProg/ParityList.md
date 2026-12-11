@@ -46,7 +46,7 @@ Character
 
 - [x] Highlight current character name *(the logged-in character's name is drawn in light blue)*
 - [x] Change background panel of the character name to most urgent last-watered state color but with 50% opacity *(worst of any of their crops: red withered > yellow wilting > green healthy; no panel until a crop has watering data; hover the name to see it)*
-- [x] Shorthand inventory count of fishmeal (FM) *(shown after the name; live for the logged-in character, otherwise the count saved the last time they were logged in; "?" until then)*
+- [x] Shorthand inventory count of fish meal (FM) *(shown after the name; live for the logged-in character, otherwise the count saved the last time they were logged in; "?" until then)* **Remove this after changing Fish meal is two words and not 1 word, so fix that and find the correct item ID**
 - [x] Shorthand inventory count of Grade 3 Thanalan topsoil (G3T) *(same as FM; hover the counts for details)*
 - [x] Toggle: include in rotation
 - [x] Button: log in to this character
@@ -190,16 +190,17 @@ Runs through every character that has **include in rotation** ticked, starting w
 Items marked *(added)* are steps Claude extrapolated as needed to make the run work; edit or remove freely.
 
 > [!NOTE]
-> **Not automated yet: fertilizing and planting.** Both go through the game's planting agent, and how it picks
-> an item isn't documented anywhere, so guessing could use the wrong item. Until it's captured in game,
-> harvested, cleared and empty beds are listed in the Harvest Summary window to replant by hand.
+> **Planting and fertilizing are new and untested in game.** Items are picked through the game's planting
+> agent. Planting only answers **Yes** when the game's question names exactly the soil and seed meant;
+> fertilizing only counts once the game says "You fertilize the crop.". Anything that doesn't go through is
+> listed in the Harvest Summary window, and `/xllog` shows what the agent offered.
 
 **Before starting** *(added)*
 
 - [x] Only characters in the rotation, and only houses with at least one **registered** garden patch
   - [x] A house with unregistered patches gets a note to run **Scan crops** there first, and its unregistered patches are skipped *(the note is in the Harvest Summary window)*
-- [ ] Check the inventory has what the run needs: **Fishmeal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting *(waits on fertilizing / planting)*
-  - [ ] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run)
+- [x] Check the inventory has what the run needs: **Fishmeal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting *(checked at each bed when it's needed)*
+  - [x] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run) *(no Fishmeal: crops are only watered, noted once; a missing seed / soil: that bed is listed. Both in the Harvest Summary window; the chat line counts them)*
 - [x] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail; checked before each harvest, a full inventory skips that bed and lists it)*
 
 1. [x] Teleports to the first house on the housing list of current character
@@ -213,19 +214,19 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - [x] Error catching: "Unable to execute action from this location" | path closer to interactable plot *(added; same as Scan Crops; a bed still out of reach is skipped and listed)*
    - [x] Click through the crop status dialogue, then read the crop menu to see which case applies *(added; menu options are matched in English for now)*
    - If **not harvestable**:
-     - [ ] Fertilize and water each plot
-       - [ ] Fertilize: "Fertilize Crop", then pick Fishmeal from the item list *(added; not automated yet, see the note above)*
+     - [x] Fertilize and water each plot
+       - [x] Fertilize: "Fertilize Crop", then pick Fishmeal from the item list *(added)*
        - [x] Water: "Tend Crop" *(added)*
    - If **harvestable**:
      - [x] Harvest
-     - [ ] Replant with current seed / soil, then fertilize and water *(not automated yet; listed in the summary to replant by hand)*
-       - [ ] Use **Next Seed** / **Next Soil** if set, otherwise the current ones; they become the new **Current Seed** / **Current Soil** *(added; also ticks off the two open items under 3.2 Garden Patch Window)*
-       - [ ] Plant via the planting window (pick soil, then seed) *(added)*
+     - [x] Replant with current seed / soil, then fertilize and water
+       - [x] Use **Next Seed** / **Next Soil** if set, otherwise the current ones; they become the new **Current Seed** / **Current Soil** *(added; also ticks off the two open items under 3.2 Garden Patch Window)*
+       - [x] Plant via the planting window (pick soil, then seed) *(added; "Plant Seeds" in the crop menu, then the game's "Prepare the bed with ...?" is answered yes)*
    - If **empty** *(added)*:
-     - [ ] Plant **Next Seed** / **Next Soil**, then fertilize and water *(not automated yet; listed in the summary)*
+     - [x] Plant **Next Seed** / **Next Soil**, then fertilize and water
    - If **withered** *(added)*:
      - [x] Remove the dead crop *(answers yes to the confirmation)*
-     - [ ] Then plant like an empty bed *(not automated yet; listed in the summary)*
+     - [x] Then plant like an empty bed
    - [x] Update the plot's stored state after each step: stage, last watered, last fertilized, seed / soil *(added; from the game's chat messages, by the same code that reads them when you garden by hand)*
 4. [x] Repeat for the next house on the list
 5. [x] When all houses are finished, log into the next character on the list

@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using HarvestProg.Data;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
@@ -15,13 +17,15 @@ namespace HarvestProg.Internal;
 ///   for every character in the rotation (the logged-in one first):
 ///     log in (Lifestream) -> for every house with registered garden patches:
 ///       travel there (Lifestream's address travel, incl. world travel) -> walk to each registered patch
-///       (the same walk as Scan crops) -> tend each bed: harvest it if it's ripe, water it if it's growing,
-///       clear it if it's withered.
+///       (the same walk as Scan crops) -> tend each bed: harvest it if it's ripe and replant it, clear it if
+///       it's withered and replant it, plant it if it's empty, then fertilize and water it.
 ///   Then show the Harvest Summary window and print a recap in chat.
 ///
-/// Not automated yet: fertilizing and planting. Both go through the game's planting agent (AgentHousingPlant),
-/// whose item-picking callback isn't documented, and guessing could use the wrong item. Beds that need either
-/// are listed in the summary. Harvest Locked plots are never harvested or cleared; they're only watered while
+/// Planting and fertilizing pick their items through the game's planting agent (AgentHousingPlant): the
+/// plugin fills in the agent's "selected items" from the items it offers, then confirms. Planting is only
+/// answered "yes" when the game's question names exactly the soil and seed meant; fertilizing only counts once
+/// the game prints "You fertilize the crop.". Anything that doesn't go through is listed in the summary.
+/// Harvest Locked plots are never harvested, cleared or planted; they're only fertilized and watered while
 /// not fully grown.
 ///
 /// Characters and houses are only known once the run gets there (a character's houses get their world from
@@ -34,13 +38,20 @@ internal static unsafe class HarvestAction
     private const string HarvestOption = "Harvest Crop";
     private const string TendOption    = "Tend Crop";
     private const string RemoveOption  = "Remove Crop";
+    private const string PlantOption     = "Plant Seeds";
+    private const string FertilizeOption = "Fertilize Crop";
+
+    private const string FishmealName   = "Fishmeal";
+    private const string NoFishmealNote = "Out of Fishmeal: crops were watered but not fertilized.";
 
     private const string CropMenu       = "SelectString";
     private const string PlantingMenu   = "HousingGardening";
     private const string StatusDialogue = "Talk";
     private const string Confirmation   = "SelectYesno";
+    private const string HarvestResult  = "HousingHarvest"; // "obtained <crop>" after harvesting
 
     private const int MaxInteractTries = 3;
+    private const int MaxInteractionsPerBed = 8;
 
     private static readonly TimeSpan TravelStartTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan TravelTimeout      = TimeSpan.FromMinutes(5);
@@ -50,6 +61,10 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan ChoiceTimeout      = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan BusyTimeout        = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SettleTime         = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan WindowTimeout      = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan DoneTimeout        = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(700);
+    private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
 
     public static void Enqueue(Plugin plugin, HarvestSummary summary)
     {
@@ -62,7 +77,6 @@ internal static unsafe class HarvestAction
         if (current != null && rotation.Remove(current))
             rotation.Insert(0, current);
 
-        summary.Notes.Add("Fertilizing and planting aren't automated yet: harvested, cleared and empty beds are listed below to replant by hand.");
 
         for (var i = 0; i < rotation.Count; ++i)
         {
@@ -140,7 +154,7 @@ internal static unsafe class HarvestAction
                 foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered()))
                 {
                     ScanCropsAction.EnqueueWalk(runner, house, patch);
-                    EnqueueTend(runner, config, house, patch, result);
+                    EnqueueTend(runner, config, house, patch, result, summary);
                 }
             });
             return true;
@@ -192,17 +206,38 @@ internal static unsafe class HarvestAction
         });
     }
 
-    private enum BedState { Start, Interact, WaitMenu, ApproachCloser, AfterChoice, Close }
+    private enum BedState { Start, Interact, WaitMenu, ApproachCloser, AfterChoice, Planting, Fertilizing, Close }
 
-    private enum Choice { None, Harvest, Tend, Remove }
+    private enum Choice { None, Harvest, Plant, Fertilize, Tend, Remove }
 
-    /// <summary>Works through every bed of the patch: interact, read the crop menu, choose, wait, next.</summary>
-    private static void EnqueueTend(ActionRunner runner, Configuration config, HouseEntry house, GardenPatch patch, HarvestSummary.HouseResult result)
+    private enum Phase { WaitWindow, WaitConfirm, WaitDone }
+
+    /// <summary>What has been done to (or tried on) the current bed, so each action happens at most once per visit.</summary>
+    private sealed class BedVisit
+    {
+        public bool Harvested, PlantTried, FertilizeTried, Watered, Removed, DidSomething;
+        public int  Interactions;
+        public uint Seed, Soil; // what to plant if the bed ends up empty
+    }
+
+    /// <summary>
+    /// Works through every bed of the patch. Each bed is a loop: interact, read the crop menu, do the next thing
+    /// the bed needs, interact again... until there's nothing left:
+    ///   ripe -> harvest -> (now empty) plant -> fertilize -> water
+    ///   growing -> fertilize -> water;  withered -> remove -> plant -> fertilize -> water;  empty -> plant -> ...
+    /// Harvest Locked beds are only fertilized and watered while growing, never harvested / removed / planted.
+    /// </summary>
+    private static void EnqueueTend(ActionRunner runner, Configuration config, HouseEntry house, GardenPatch patch, HarvestSummary.HouseResult result,
+                                    HarvestSummary summary)
     {
         var state      = BedState.Start;
         var stateSince = DateTime.MinValue;
+        var phase      = Phase.WaitWindow;
+        var phaseSince = DateTime.MinValue;
         var queue      = new Queue<(int Plot, ulong EntityId)>();
         (int Plot, ulong EntityId) current = default;
+        var visit      = new BedVisit();
+        var bedDone    = false;
         var tries      = 0;
         var choice     = Choice.None;
         var lastClick  = DateTime.MinValue;
@@ -213,9 +248,26 @@ internal static unsafe class HarvestAction
         {
             state      = next;
             stateSince = DateTime.UtcNow;
+            quietSince = null;
+        }
+
+        void SetPhase(Phase next)
+        {
+            phase      = next;
+            phaseSince = DateTime.UtcNow;
         }
 
         string Bed() => $"{patch.Name} bed {current.Plot + 1}";
+        CropPlot Plot() => patch.Plots[current.Plot];
+
+        // Ends this bed's visit: close what's open, then go on with the next bed.
+        void FinishBed()
+        {
+            if (!visit.DidSomething)
+                ++result.Untouched;
+            bedDone = true;
+            SetState(BedState.Close);
+        }
 
         // Moves on to the next bed, or finishes the patch.
         bool NextBed()
@@ -224,6 +276,8 @@ internal static unsafe class HarvestAction
                 return true;
 
             current = queue.Dequeue();
+            visit   = new BedVisit();
+            bedDone = false;
             tries   = 0;
             choice  = Choice.None;
             approach.Reset();
@@ -259,7 +313,7 @@ internal static unsafe class HarvestAction
 
                 case BedState.Interact:
                 {
-                    // Wait until the previous bed's menu / dialogue is really gone.
+                    // Wait until the previous menu / dialogue is really gone.
                     if (LogInAction.IsBusy())
                     {
                         ScanCropsAction.AdvanceDialogue(ref lastClick);
@@ -269,6 +323,13 @@ internal static unsafe class HarvestAction
                             runner.Abort("the character stayed busy (a menu or dialogue won't close).",
                                 "Close any open menus or dialogue (Esc / click), then click Start Harvest again.");
                         }
+                        return false;
+                    }
+
+                    if (++visit.Interactions > MaxInteractionsPerBed)
+                    {
+                        result.Skipped.Add($"{Bed()}: kept needing something after {MaxInteractionsPerBed} tries; check it by hand.");
+                        FinishBed();
                         return false;
                     }
 
@@ -296,29 +357,22 @@ internal static unsafe class HarvestAction
                         if (bed == null || !approach.Start(bed.Position, standingAt))
                         {
                             result.Skipped.Add($"{Bed()}: still out of reach after walking closer, so it was skipped.");
-                            SetState(BedState.Close);
+                            FinishBed();
                             return false;
                         }
 
+                        --visit.Interactions; // walking closer isn't a try
                         SetState(BedState.ApproachCloser);
                         return false;
                     }
 
-                    // The crop status dialogue ("<crop> / This crop is doing well.") comes first: click it on.
+                    // The crop status dialogue ("<crop> / This crop is doing well.") can come first: click it on.
                     if (ScanCropsAction.AdvanceDialogue(ref lastClick))
                         return false;
 
-                    // An empty bed opens the planting window straight away.
-                    if (ScanCropsAction.IsVisible(PlantingMenu))
-                    {
-                        result.Skipped.Add($"{Bed()}: empty; plant it by hand.");
-                        SetState(BedState.Close);
-                        return false;
-                    }
-
                     if (ScanCropsAction.IsVisible(CropMenu))
                     {
-                        Choose(patch.Plots[current.Plot]);
+                        Choose();
                         return false;
                     }
 
@@ -331,7 +385,7 @@ internal static unsafe class HarvestAction
                         }
 
                         result.Skipped.Add($"{Bed()}: didn't respond to interacting, so it was skipped.");
-                        SetState(BedState.Close);
+                        FinishBed();
                     }
                     return false;
                 }
@@ -346,60 +400,17 @@ internal static unsafe class HarvestAction
                 }
 
                 case BedState.AfterChoice:
-                {
-                    // A confirmation ("Remove the crop?") after our own choice: yes.
-                    if (ScanCropsAction.IsVisible(Confirmation))
-                    {
-                        if (now - lastClick > TimeSpan.FromMilliseconds(500))
-                        {
-                            lastClick = now;
-                            Plugin.GameGui.GetAddonByName<AtkUnitBase>(Confirmation)->FireCallbackInt(0);
-                        }
-                        return false;
-                    }
+                    return AfterChoice(now);
 
-                    var busy = ScanCropsAction.AdvanceDialogue(ref lastClick)
-                             | ScanCropsAction.IsVisible(CropMenu)
-                             | LogInAction.IsBusy();
-                    if (busy)
-                    {
-                        quietSince = null;
-                        if (now - stateSince > ChoiceTimeout)
-                        {
-                            result.Skipped.Add($"{Bed()}: \"{choice}\" didn't finish; check it by hand.");
-                            choice = Choice.None;
-                            SetState(BedState.Close);
-                        }
-                        return false;
-                    }
+                case BedState.Planting:
+                    return Planting(now);
 
-                    quietSince ??= now;
-                    if (now - quietSince < SettleTime)
-                        return false;
-
-                    switch (choice)
-                    {
-                        case Choice.Harvest:
-                            ++result.Harvested;
-                            result.Skipped.Add($"{Bed()}: harvested; replant it by hand.");
-                            break;
-                        case Choice.Tend:
-                            ++result.Watered;
-                            break;
-                        case Choice.Remove:
-                            ++result.Removed;
-                            result.Skipped.Add($"{Bed()}: withered crop removed; replant it by hand.");
-                            break;
-                    }
-
-                    config.Save();
-                    SetState(BedState.Close);
-                    return false;
-                }
+                case BedState.Fertilizing:
+                    return Fertilizing(now);
 
                 case BedState.Close:
                 {
-                    // Close whatever is still open (menu, planting window, dialogue), then move on.
+                    // Close whatever is still open (menu, planting window, harvest window, dialogue), then go on.
                     var open = ScanCropsAction.AdvanceDialogue(ref lastClick) | LogInAction.CloseOpenMenus() | LogInAction.IsBusy();
                     if (open)
                     {
@@ -416,67 +427,398 @@ internal static unsafe class HarvestAction
                     if (now - quietSince < SettleTime)
                         return false;
 
-                    quietSince = null;
-                    return NextBed();
+                    if (bedDone)
+                        return NextBed();
+
+                    // Something was done: look at the bed again for the next thing it needs.
+                    tries = 0;
+                    SetState(BedState.Interact);
+                    return false;
                 }
             }
 
             return false;
         });
 
-        // Reads the crop menu's options and picks one (or closes the menu if there's nothing to do).
-        void Choose(CropPlot plot)
+        // Reads the crop menu's options and picks the next thing this bed needs (or finishes the bed).
+        void Choose()
         {
+            var plot    = Plot();
             var addon   = Plugin.GameGui.GetAddonByName<AddonSelectString>(CropMenu);
             var options = new List<string>();
             for (var i = 0; i < addon->PopupMenu.PopupMenu.EntryCount; ++i)
                 options.Add(addon->PopupMenu.PopupMenu.EntryNames[i].ToString());
 
             int Find(string option) => options.FindIndex(o => o.Equals(option, StringComparison.OrdinalIgnoreCase));
-            var harvest = Find(HarvestOption);
-            var tend    = Find(TendOption);
-            var remove  = Find(RemoveOption);
+            var harvest   = Find(HarvestOption);
+            var plant     = Find(PlantOption);
+            var fertilize = Find(FertilizeOption);
+            var tend      = Find(TendOption);
+            var remove    = Find(RemoveOption);
 
             Plugin.Log.Debug($"{Bed()}: menu options [{string.Join(", ", options)}].");
 
-            var index = -1;
+            // What to plant if this bed is (or becomes) empty: the picked "Next" ones, otherwise what's in it now.
+            // Decided while looking at the bed, before a harvest empties it (the stored seed survives the harvest).
+            if (visit.Seed == 0 || visit.Soil == 0)
+            {
+                visit.Seed = plot.NextSeedItemId != 0 ? plot.NextSeedItemId : plot.SeedItemId;
+                visit.Soil = plot.NextSoilItemId != 0 ? plot.NextSoilItemId : plot.SoilItemId;
+            }
+
+            int Pick(int index, Choice what)
+            {
+                choice = what;
+                return index;
+            }
+
+            var pick = -1;
             if (harvest >= 0)
             {
                 // Fully grown. A Harvest Locked plot is left alone entirely.
-                if (plot.Locked)
-                    ++result.Untouched;
+                if (plot.Locked || visit.Harvested)
+                    pick = -1;
                 else if (Items.FreeInventorySlots() == 0)
                     result.Skipped.Add($"{Bed()}: ready to harvest, but the inventory is full.");
                 else
-                    (index, choice) = (harvest, Choice.Harvest);
+                    pick = Pick(harvest, Choice.Harvest);
+            }
+            else if (plant >= 0)
+            {
+                // Empty ("There is nothing in this bed.").
+                if (plot.Locked)
+                    result.Skipped.Add($"{Bed()}: empty, but Harvest Locked; plant it by hand.");
+                else if (!visit.PlantTried)
+                    pick = Pick(plant, Choice.Plant);
             }
             else if (tend >= 0)
             {
-                // Still growing (locked or not): water it.
-                (index, choice) = (tend, Choice.Tend);
+                // Growing (locked or not): fertilize, then water.
+                if (fertilize >= 0 && !visit.FertilizeTried)
+                {
+                    visit.FertilizeTried = true;
+                    if (Items.CountInInventory(Items.IdByEnglishName(FishmealName)) > 0)
+                        pick = Pick(fertilize, Choice.Fertilize);
+                    else if (!summary.Notes.Contains(NoFishmealNote))
+                        summary.Notes.Add(NoFishmealNote);
+                }
+
+                if (pick < 0 && !visit.Watered)
+                    pick = Pick(tend, Choice.Tend);
             }
             else if (remove >= 0)
             {
                 // Withered: only "Remove Crop" is offered.
                 if (plot.Locked)
                     result.Skipped.Add($"{Bed()}: withered, but Harvest Locked; remove it by hand.");
-                else
-                    (index, choice) = (remove, Choice.Remove);
-            }
-            else
-            {
-                ++result.Untouched;
+                else if (!visit.Removed)
+                    pick = Pick(remove, Choice.Remove);
             }
 
-            if (index < 0)
+            if (pick < 0)
             {
-                SetState(BedState.Close);
+                FinishBed();
                 return;
             }
 
-            ((AtkUnitBase*)addon)->FireCallbackInt(index);
-            quietSince = null;
-            SetState(BedState.AfterChoice);
+            ((AtkUnitBase*)addon)->FireCallbackInt(pick);
+            visit.DidSomething = true;
+            SetPhase(Phase.WaitWindow);
+            SetState(choice switch
+            {
+                Choice.Plant     => BedState.Planting,
+                Choice.Fertilize => BedState.Fertilizing,
+                _                => BedState.AfterChoice,
+            });
         }
+
+        // Harvest / Tend / Remove: wait until the game is done (answering yes to a confirmation), then count it.
+        bool AfterChoice(DateTime now)
+        {
+            if (ScanCropsAction.IsVisible(Confirmation))
+            {
+                if (now - lastClick > TimeSpan.FromMilliseconds(500))
+                {
+                    lastClick = now;
+                    Plugin.GameGui.GetAddonByName<AtkUnitBase>(Confirmation)->FireCallbackInt(0);
+                }
+                return false;
+            }
+
+            // After a harvest the game shows what was obtained; close it once it's had a moment on screen.
+            if (ScanCropsAction.IsVisible(HarvestResult) && now - stateSince > HarvestResultTime)
+                LogInAction.CloseOpenMenus();
+
+            var busy = ScanCropsAction.AdvanceDialogue(ref lastClick)
+                     | ScanCropsAction.IsVisible(CropMenu)
+                     | ScanCropsAction.IsVisible(HarvestResult)
+                     | LogInAction.IsBusy();
+            if (busy)
+            {
+                quietSince = null;
+                if (now - stateSince > ChoiceTimeout)
+                {
+                    result.Skipped.Add($"{Bed()}: \"{choice}\" didn't finish; check it by hand.");
+                    FinishBed();
+                }
+                return false;
+            }
+
+            quietSince ??= now;
+            if (now - quietSince < SettleTime)
+                return false;
+
+            var plot = Plot();
+            switch (choice)
+            {
+                case Choice.Harvest:
+                    ++result.Harvested;
+                    visit.Harvested = true;
+                    plot.Stage      = PlantStage.Empty;
+                    break;
+                case Choice.Tend:
+                    ++result.Watered;
+                    visit.Watered = true;
+                    break;
+                case Choice.Remove:
+                    ++result.Removed;
+                    visit.Removed = true;
+                    break;
+            }
+
+            config.Save();
+            SetState(BedState.Close);
+            return false;
+        }
+
+        // "Plant Seeds": pick the soil and seed in the planting agent, confirm, and answer the game's
+        // "Prepare the bed with <soil> and <seed>?" - but only yes if it names exactly those two items.
+        bool Planting(DateTime now)
+        {
+            var plot  = Plot();
+            var agent = AgentHousingPlant.Instance();
+            switch (phase)
+            {
+                case Phase.WaitWindow:
+                {
+                    if (!ScanCropsAction.IsVisible(PlantingMenu))
+                    {
+                        if (now - phaseSince > WindowTimeout)
+                            FailPlanting("the planting window didn't open");
+                        return false;
+                    }
+
+                    visit.PlantTried = true;
+                    if (visit.Soil == 0 || visit.Seed == 0)
+                    {
+                        FailPlanting("no seed / soil known for it; pick a Next Seed and Next Soil in its Garden Patch window");
+                        return false;
+                    }
+
+                    var soil = FindSelectable(agent, visit.Soil);
+                    var seed = FindSelectable(agent, visit.Seed);
+                    LogAgent(agent, "planting");
+                    if (soil == null || seed == null)
+                    {
+                        FailPlanting($"{Items.Name(soil == null ? visit.Soil : visit.Seed)} isn't in the inventory");
+                        return false;
+                    }
+
+                    agent->SelectedItems[0]  = soil.Value;
+                    agent->SelectedItems[1]  = seed.Value;
+                    agent->SelectedItems2[0] = soil.Value;
+                    agent->SelectedItems2[1] = seed.Value;
+                    agent->ConfirmSeedAndSoilSelection();
+                    SetPhase(Phase.WaitConfirm);
+                    return false;
+                }
+
+                case Phase.WaitConfirm:
+                {
+                    if (!ScanCropsAction.IsVisible(Confirmation))
+                    {
+                        if (now - phaseSince > WindowTimeout)
+                            FailPlanting("the game didn't ask to confirm the seed and soil");
+                        return false;
+                    }
+
+                    var text  = ConfirmationText();
+                    var match = text.Contains(Items.Name(visit.Soil), StringComparison.OrdinalIgnoreCase)
+                             && text.Contains(Items.Name(visit.Seed), StringComparison.OrdinalIgnoreCase);
+                    Plugin.Log.Information($"{Bed()}: planting confirmation \"{text}\" -> {(match ? "yes" : "no")}.");
+
+                    Plugin.GameGui.GetAddonByName<AtkUnitBase>(Confirmation)->FireCallbackInt(match ? 0 : 1);
+                    if (!match)
+                    {
+                        FailPlanting($"the game asked about other items (\"{text}\"), so it answered no");
+                        return false;
+                    }
+
+                    SetPhase(Phase.WaitDone);
+                    return false;
+                }
+
+                case Phase.WaitDone:
+                {
+                    // CropWatcher records "You plant seeds in the ..." (stage, watered time, Next -> Current).
+                    if (plot.Stage == PlantStage.Growing && plot.LastWatered >= phaseSince)
+                    {
+                        plot.SeedItemId = visit.Seed;
+                        plot.SoilItemId = visit.Soil;
+                        ++result.Planted;
+                        config.Save();
+                        SetState(BedState.Close);
+                        return false;
+                    }
+
+                    if (now - phaseSince > DoneTimeout)
+                        FailPlanting("planting wasn't confirmed by the game");
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        void FailPlanting(string why)
+        {
+            visit.PlantTried = true;
+            result.Skipped.Add($"{Bed()}: couldn't plant: {why}. Plant it by hand.");
+            Plugin.Log.Warning($"{Bed()}: couldn't plant: {why}.");
+            SetState(BedState.Close); // closes the planting window; the bed is looked at once more
+        }
+
+        // "Fertilize Crop": the game offers the fertilizers in the inventory through the same planting agent.
+        // Fishmeal is picked there; "You fertilize the crop." confirms it.
+        bool Fertilizing(DateTime now)
+        {
+            var plot     = Plot();
+            var agent    = AgentHousingPlant.Instance();
+            var fishmeal = Items.IdByEnglishName(FishmealName);
+            switch (phase)
+            {
+                case Phase.WaitWindow:
+                {
+                    // The agent still lists the items of its last use for a moment; give the game time to fill it in.
+                    if (now - phaseSince < AgentSettle)
+                        return false;
+
+                    var offered = FindSelectable(agent, fishmeal);
+                    if (offered == null)
+                    {
+                        if (now - phaseSince > WindowTimeout)
+                        {
+                            LogAgent(agent, "fertilizing (no Fishmeal offered)");
+                            FailFertilizing(agent, "the game didn't offer Fishmeal to pick");
+                        }
+                        return false;
+                    }
+
+                    LogAgent(agent, "fertilizing");
+                    agent->SelectedItems[0]  = offered.Value;
+                    agent->SelectedItems2[0] = offered.Value;
+                    agent->ConfirmSeedAndSoilSelection();
+                    SetPhase(Phase.WaitDone);
+                    return false;
+                }
+
+                case Phase.WaitDone:
+                {
+                    // A confirmation, if the game asks one, is only answered yes when it's about Fishmeal.
+                    if (ScanCropsAction.IsVisible(Confirmation) && now - lastClick > TimeSpan.FromMilliseconds(500))
+                    {
+                        lastClick = now;
+                        var text = ConfirmationText();
+                        var yes  = text.Contains(Items.Name(fishmeal), StringComparison.OrdinalIgnoreCase);
+                        Plugin.Log.Information($"{Bed()}: fertilizing confirmation \"{text}\" -> {(yes ? "yes" : "no")}.");
+                        Plugin.GameGui.GetAddonByName<AtkUnitBase>(Confirmation)->FireCallbackInt(yes ? 0 : 1);
+                        return false;
+                    }
+
+                    // CropWatcher records "You fertilize the crop.".
+                    if (plot.LastFertilized >= phaseSince)
+                    {
+                        ++result.Fertilized;
+                        config.Save();
+                        SetState(BedState.Close);
+                        return false;
+                    }
+
+                    if (now - phaseSince > DoneTimeout)
+                        FailFertilizing(agent, "it wasn't confirmed by the game");
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        void FailFertilizing(AgentHousingPlant* agent, string why)
+        {
+            // Leave the game's "pick a fertilizer" mode, then carry on (watering is still done).
+            agent->HandleClose();
+            result.Skipped.Add($"{Bed()}: couldn't fertilize: {why}. Fertilize it by hand.");
+            Plugin.Log.Warning($"{Bed()}: couldn't fertilize: {why}.");
+            SetState(BedState.Close);
+        }
+
+        void LogAgent(AgentHousingPlant* agent, string what)
+        {
+            var offered = new List<string>();
+            for (var i = 0; i < agent->SelectableItemCount && i < agent->SelectableItems.Length; ++i)
+            {
+                var item = agent->SelectableItems[i];
+                offered.Add($"{Items.Name(ItemIdAt(item.InventoryType, item.InventorySlot))} ({item.InventoryType} #{item.InventorySlot})");
+            }
+
+            Plugin.Log.Information($"{Bed()}: {what}: plant agent state {agent->State}, plot type {agent->PlotType}, "
+                                 + $"offers [{string.Join(", ", offered)}].");
+        }
+    }
+
+    /// <summary>The planting agent's offered item that is itemId, as a "selected item", or null if it isn't offered.</summary>
+    private static AgentHousingPlant.SelectedItem? FindSelectable(AgentHousingPlant* agent, uint itemId)
+    {
+        if (itemId == 0)
+            return null;
+
+        for (var i = 0; i < agent->SelectableItemCount && i < agent->SelectableItems.Length; ++i)
+        {
+            var item = agent->SelectableItems[i];
+            if (ItemIdAt(item.InventoryType, item.InventorySlot) == itemId)
+                return new AgentHousingPlant.SelectedItem { InventoryType = item.InventoryType, InventorySlot = item.InventorySlot, ItemId = itemId };
+        }
+
+        return null;
+    }
+
+    /// <summary>The item in an inventory slot (0 if empty).</summary>
+    private static uint ItemIdAt(InventoryType type, ushort slot)
+    {
+        var container = InventoryManager.Instance()->GetInventoryContainer(type);
+        if (container == null || slot >= container->Size)
+            return 0;
+
+        var item = container->GetInventorySlot(slot);
+        return item == null ? 0 : item->ItemId;
+    }
+
+    /// <summary>The question of the yes / no confirmation that's open.</summary>
+    private static string ConfirmationText()
+    {
+        foreach (var value in Plugin.GameGui.GetAddonByName(Confirmation).AtkValues)
+        {
+            try
+            {
+                if (value.GetValue() is string { Length: > 0 } text)
+                    return text;
+            }
+            catch (Exception)
+            {
+                // Unreadable value types are skipped.
+            }
+        }
+
+        return string.Empty;
     }
 }
