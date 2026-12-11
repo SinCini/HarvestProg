@@ -69,7 +69,8 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(700);
     private static readonly TimeSpan PlantSettle        = TimeSpan.FromSeconds(1);    // planting window up before picking
     private const int ConfirmSteps = 5; // PlantStepWait steps to wait for "Prepare the bed...?" after confirming
-    private static readonly TimeSpan PlantStepWait      = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan PlantStepWait      = TimeSpan.FromSeconds(1.2);
+    private static readonly TimeSpan PlantAnimation     = TimeSpan.FromSeconds(4);   // after "You plant seeds..."
     private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
 
     public static void Enqueue(Plugin plugin, HarvestSummary summary)
@@ -328,6 +329,7 @@ internal static unsafe class HarvestAction
         var lastClick  = DateTime.MinValue;
         DateTime? quietSince = null;
         DateTime? menuSince  = null; // when the crop menu was first seen this try
+        var holdUntil = DateTime.MinValue;           // no interacting before this (e.g. planting animation)
         DateTime? plantWindowSince = null;           // when the planting window was first seen
         (InventoryType Type, uint Slot)? soilSlot = null, seedSlot = null;
         var plantStep = 0;
@@ -523,7 +525,7 @@ internal static unsafe class HarvestAction
                     }
 
                     quietSince ??= now;
-                    if (now - quietSince < SettleTime)
+                    if (now - quietSince < SettleTime || now < holdUntil)
                         return false;
 
                     if (bedDone)
@@ -830,6 +832,7 @@ internal static unsafe class HarvestAction
                         plot.SoilItemId = visit.Soil;
                         ++result.Planted;
                         config.Save();
+                        holdUntil = now + PlantAnimation; // let the planting animation finish before the next interaction
                         SetState(BedState.Close);
                         return false;
                     }
