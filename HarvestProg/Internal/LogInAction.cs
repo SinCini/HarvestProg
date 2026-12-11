@@ -189,6 +189,12 @@ internal static unsafe class LogInAction
     internal static bool IsBusy()
         => BusyConditions.Any(flag => Plugin.Condition[flag]);
 
+    /// <summary>True while a teleport (or any cast / zone change) is underway: casting, or on a loading screen.</summary>
+    internal static bool IsTeleporting()
+        => Plugin.Condition[ConditionFlag.Casting]
+        || Plugin.Condition[ConditionFlag.BetweenAreas]
+        || Plugin.Condition[ConditionFlag.BetweenAreas51];
+
     /// <summary>Closes every visible menu from MenusToClose. Returns true if any was open.</summary>
     internal static bool CloseOpenMenus()
     {

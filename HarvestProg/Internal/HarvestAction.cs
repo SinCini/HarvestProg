@@ -57,6 +57,7 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan TravelTimeout      = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan TeleportStartTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan TeleportTimeout      = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan TeleportSettle       = TimeSpan.FromSeconds(1.5); // in the world this long after a teleport
     private static readonly TimeSpan ArrivalGrace       = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan BedsLoadTimeout    = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MenuTimeout        = TimeSpan.FromSeconds(10); // per try; a dialogue click restarts it
@@ -200,6 +201,7 @@ internal static unsafe class HarvestAction
         DateTime? travelWaitSince = null; // waiting for the character to be in the world
         var startedAtHouse = false;        // already in the house's ward when the travel began
         DateTime? idleSince = null;
+        DateTime? arrivedSince = null;     // teleport: standing in the house's ward, in the world, since
 
         bool Arrived()
         {
@@ -284,8 +286,17 @@ internal static unsafe class HarvestAction
 
                 // Arrived. When it started in the ward already, only once the teleport has actually happened
                 // (the cast / loading screen was seen), or it would count as arrived before the cast even began.
-                if (IsAtHouse(house) && (seenBusy || !startedAtHouse))
-                    return Arrived();
+                // And only once the character has been standing in the world for TeleportSettle: right after the
+                // cast ends there's a moment before the loading screen starts, and right after the loading screen
+                // the character is still appearing. Either used to count as arrived.
+                if (IsAtHouse(house) && (seenBusy || !startedAtHouse) && LogInAction.IsInWorld())
+                {
+                    arrivedSince ??= now;
+                    if (now - arrivedSince >= TeleportSettle)
+                        return Arrived();
+                    return false;
+                }
+                arrivedSince = null;
 
                 // The teleport never started (interrupted, can't teleport right now...) or didn't end up there.
                 if ((!seenBusy && now - started > TeleportStartTimeout) || now - started > TeleportTimeout)
@@ -462,6 +473,10 @@ internal static unsafe class HarvestAction
 
         runner.Enqueue($"Tending {patch.Name} of {house.DisplayName()}", () =>
         {
+            // Nothing while a teleport is still casting or loading.
+            if (LogInAction.IsTeleporting())
+                return false;
+
             var now = DateTime.UtcNow;
             if (stateSince == DateTime.MinValue)
                 stateSince = now;
