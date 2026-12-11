@@ -53,6 +53,10 @@ internal static unsafe class ScanCropsAction
     // A standing spot counts as on the "inner" side of a patch (towards the house, away from the estate's fence)
     // when it's no farther from the plot's map marker than the patch itself, give or take this much.
     private const float InnerSideMargin = 0.5f;
+
+    // Walking into the estate ends this close (flat yalms) to the yard point (the plot's map marker, in front of
+    // the house), not as soon as the estate's boundary is crossed.
+    private const float YardReach = 3f;
     private static readonly TimeSpan BedsLoadTimeout  = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MenuTimeout      = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ChatWait         = TimeSpan.FromMilliseconds(600);
@@ -357,19 +361,22 @@ internal static unsafe class ScanCropsAction
             if (!NavmeshIpc.IsReady())
                 return false;
 
-            // Not inside the estate yet (on the street, or on another plot): first walk into it, towards the plot's
-            // map marker in the yard, and only plan the way to the patch once the game says we're inside. Planning
-            // from the street could pick a spot by the patch on the outside of the estate's fence.
+            // Not well inside the estate yet (on the street, another plot, or just inside its edge / gate): first walk
+            // into its yard, right up to the plot's map marker in front of the house, and only plan the way to the
+            // patch from there. Planning from the street or the edge could pick a spot by the patch on the outside
+            // of the estate's fence; just crossing the boundary turned out not to be far enough in.
             if (!enterChecked)
             {
                 enterChecked = true;
-                if (Garden.CurrentPlot() != plotIndex && Garden.MarkerOf(plotIndex) is { } marker)
+                if (Garden.MarkerOf(plotIndex) is { } marker
+                 && (NavmeshIpc.NearestPoint(marker, SpotSnapRange, 3f) ?? marker) is var yard
+                 && (Garden.CurrentPlot() != plotIndex || Garden.FlatDistance(player.Position, yard) > YardReach))
                 {
-                    enterTarget  = NavmeshIpc.NearestPoint(marker, SpotSnapRange, 3f) ?? marker;
+                    enterTarget  = yard;
                     enterStarted = now;
                     NavmeshIpc.MoveCloseTo(enterTarget, 1f);
                     state = WalkState.EnterEstate;
-                    Plugin.Log.Information($"Walking to {patch.Name}: entering the estate first (towards {enterTarget}).");
+                    Plugin.Log.Information($"Walking to {patch.Name}: walking into the estate's yard first (towards {enterTarget}).");
                     return false;
                 }
             }
@@ -378,10 +385,13 @@ internal static unsafe class ScanCropsAction
             {
                 case WalkState.EnterEstate:
                 {
-                    if (Garden.CurrentPlot() == plotIndex)
+                    var inside = Garden.CurrentPlot() == plotIndex;
+
+                    // In the yard: inside the estate and close to the marker. Not just across the boundary.
+                    if (inside && Garden.FlatDistance(player.Position, enterTarget) <= YardReach)
                     {
                         NavmeshIpc.Stop();
-                        Plugin.Log.Information($"Walking to {patch.Name}: inside the estate; planning the way to the patch.");
+                        Plugin.Log.Information($"Walking to {patch.Name}: in the estate's yard; planning the way to the patch.");
                         started = now; // the walk to the patch gets its own time
                         state   = WalkState.Plan;
                         return false;
@@ -390,15 +400,25 @@ internal static unsafe class ScanCropsAction
                     if (now - enterStarted > EnterTimeout)
                     {
                         NavmeshIpc.Stop();
-                        Plugin.Log.Warning($"Walking to {patch.Name}: didn't get inside the estate; planning from here.");
-                        state = WalkState.Plan;
+                        Plugin.Log.Warning($"Walking to {patch.Name}: didn't reach the estate's yard ({(inside ? "inside" : "outside")} the estate); planning from here.");
+                        started = now;
+                        state   = WalkState.Plan;
                         return false;
                     }
 
                     if (now - enterStarted < EnterGrace || NavmeshIpc.IsMoving())
                         return false;
 
-                    // Stopped without getting in (blocked, interrupted): try once more, then plan from here.
+                    // Stopped short of the yard (blocked, interrupted, the marker is in furniture): already inside the
+                    // estate will do; otherwise try once more, then plan from here.
+                    if (inside)
+                    {
+                        Plugin.Log.Information($"Walking to {patch.Name}: stopped {Garden.FlatDistance(player.Position, enterTarget):F1} yalms from the yard point, inside the estate; planning from here.");
+                        started = now;
+                        state   = WalkState.Plan;
+                        return false;
+                    }
+
                     if (++enterTries <= 1)
                     {
                         NavmeshIpc.MoveCloseTo(enterTarget, 1f);

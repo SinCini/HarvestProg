@@ -213,6 +213,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 2. [x] Paths towards registered garden patches using vNavmesh
    - [x] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
      - [x] Walk **into the estate first** (towards the plot's map marker in the yard) and only then path to the garden patch; prefer standing spots on the patch's inner side, and only accept a spot the game says is inside the estate *(a spot outside the fence is dropped and the walk re-enters; also in Scan Crops)*
+       - [x] Go **further in**: walk all the way into the yard (within 3 yalms of the plot's map marker, in front of the house), not just across the estate's boundary, before pathing to the garden patches *(also when already inside the estate but away from the yard, e.g. by the gate)*
 3. [x] Interact with each plot on the garden patch
    - [x] Ignore patches that are harvest locked and fully grown
      - [x] **Harvest Locked** plots are never harvested, replanted or removed; they're only fertilized and watered, and only while **not fully grown**. A fully grown locked plot is skipped entirely
