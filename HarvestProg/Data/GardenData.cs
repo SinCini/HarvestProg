@@ -170,6 +170,10 @@ public class CropPlot
     /// <summary>Last time "Tend Crop" was used on it (LastWatered also counts planting). Start Harvest skips
     /// watering within 10 minutes of this.</summary>
     public DateTime? LastTended     { get; set; }
+
+    /// <summary>When Start Harvest last finished this bed without problems. Within 2 hours, a restarted run
+    /// (after a crash or an interruption) skips it.</summary>
+    public DateTime? LastHarvestRun { get; set; }
     public DateTime? LastFertilized { get; set; }
 
     /// <summary>"Harvest Locked": a locked plot is never changed automatically, only by hand.</summary>

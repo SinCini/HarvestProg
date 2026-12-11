@@ -86,6 +86,16 @@ internal static unsafe class HarvestAction
             rotation.Insert(0, current);
 
 
+        // A character whose beds were all done by Start Harvest in the last 2 hours (e.g. before a crash) isn't
+        // logged in to at all.
+        var done = rotation.Where(CharacterDoneRecently).ToList();
+        foreach (var character in done)
+        {
+            rotation.Remove(character);
+            summary.Notes.Add($"{character.DisplayName()}: all beds were done by Start Harvest in the last "
+                            + $"{DoneRecentlyWindow.TotalHours} hours; skipped.");
+        }
+
         for (var i = 0; i < rotation.Count; ++i)
         {
             var character = rotation[i];
@@ -130,6 +140,14 @@ internal static unsafe class HarvestAction
                 return true;
             }
 
+            // Houses whose beds were all done in the last 2 hours aren't travelled to.
+            foreach (var house in houses.Where(HouseDoneRecently).ToList())
+            {
+                houses.Remove(house);
+                summary.Notes.Add($"{character.DisplayName()}: {house.DisplayName()} was done by Start Harvest in the last "
+                                + $"{DoneRecentlyWindow.TotalHours} hours; skipped.");
+            }
+
             runner.InsertAfterCurrent(() =>
             {
                 foreach (var house in houses)
@@ -137,6 +155,27 @@ internal static unsafe class HarvestAction
             });
             return true;
         });
+    }
+
+    /// <summary>
+    /// Beds Start Harvest finished without problems this recently are skipped, so a run restarted after a crash
+    /// or an interruption carries on where it stopped. Beds that had a problem are always looked at again.
+    /// </summary>
+    private static readonly TimeSpan DoneRecentlyWindow = TimeSpan.FromHours(2);
+
+    private static bool DoneRecently(CropPlot plot)
+        => plot.LastHarvestRun is { } done && DateTime.UtcNow - done < DoneRecentlyWindow;
+
+    private static bool PatchDoneRecently(GardenPatch patch)
+        => patch.Plots.Count > 0 && patch.Plots.All(DoneRecently);
+
+    private static bool HouseDoneRecently(HouseEntry house)
+        => house.Patches.Where(p => p.IsFullyRegistered()).All(PatchDoneRecently);
+
+    private static bool CharacterDoneRecently(CharacterEntry character)
+    {
+        var houses = character.Houses.Where(h => h.Patches.Any(p => p.IsFullyRegistered())).ToList();
+        return houses.Count > 0 && houses.All(HouseDoneRecently);
     }
 
     /// <summary>True when standing outside in the house's ward, on its world (if known).</summary>
@@ -166,7 +205,7 @@ internal static unsafe class HarvestAction
             runner.InsertAfterCurrent(() =>
             {
                 ScanCropsAction.BeginWalking(runner, config);
-                foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered()))
+                foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered() && !PatchDoneRecently(p)))
                 {
                     ScanCropsAction.EnqueueWalk(runner, house, patch);
                     EnqueueTend(runner, config, house, patch, result, summary);
@@ -343,6 +382,7 @@ internal static unsafe class HarvestAction
         (int Plot, ulong EntityId) current = default;
         var visit      = new BedVisit();
         var bedDone    = false;
+        var skippedAtBedStart = 0; // result.Skipped.Count when the current bed started
         var tries      = 0;
         var choice     = Choice.None;
         var lastClick  = DateTime.MinValue;
@@ -394,6 +434,7 @@ internal static unsafe class HarvestAction
             current = queue.Dequeue();
             visit   = new BedVisit();
             bedDone = false;
+            skippedAtBedStart = result.Skipped.Count;
             tries   = 0;
             choice  = Choice.None;
             approach.Reset();
@@ -422,8 +463,17 @@ internal static unsafe class HarvestAction
                     }
 
                     patch.EnsurePlotCount();
+                    var recent = 0;
                     for (var i = 0; i < beds.Count && i < patch.Plots.Count; ++i)
-                        queue.Enqueue((i, beds[i].EntityId));
+                    {
+                        if (DoneRecently(patch.Plots[i]))
+                            ++recent;
+                        else
+                            queue.Enqueue((i, beds[i].EntityId));
+                    }
+
+                    if (recent > 0)
+                        Plugin.Log.Information($"{patch.Name}: {recent} bed(s) done by Start Harvest in the last {DoneRecentlyWindow.TotalHours} hours; skipping them.");
                     return NextBed();
                 }
 
@@ -553,7 +603,16 @@ internal static unsafe class HarvestAction
                         return false;
 
                     if (bedDone)
+                    {
+                        // Finished without anything listed for it: remember, so a run restarted within
+                        // DoneRecentlyWindow (after a crash or an interruption) skips this bed.
+                        if (result.Skipped.Count == skippedAtBedStart)
+                        {
+                            Plot().LastHarvestRun = now;
+                            config.Save();
+                        }
                         return NextBed();
+                    }
 
                     // Something was done: look at the bed again for the next thing it needs.
                     tries = 0;

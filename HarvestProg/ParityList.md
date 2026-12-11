@@ -203,6 +203,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 - [x] Check the inventory has what the run needs: **Fish Meal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting *(checked at each bed when it's needed)*
   - [x] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run) *(no Fish Meal: crops are only watered, noted once; a missing seed / soil: that bed is listed. Both in the Harvest Summary window; the chat line counts them)*
 - [x] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail; checked before each harvest, a full inventory skips that bed and lists it)*
+- [x] Skip plots Start Harvest already finished in the last **2 hours**, so a run restarted after a crash or an interruption carries on where it stopped *(each bed is stamped when the run finishes it without anything listed for it; beds that had a problem are always tried again. Patches, houses and characters whose beds are all done are skipped too: no walking, travelling or logging in. Listed in the Harvest Summary notes)*
 
 1. [x] Teleports to the first house on the housing list of current character
    - [x] Teleport directly to the estate *(added; picks the house's entry in the game's own Teleport list, like clicking it in the Teleport window; costs gil the same way)*
