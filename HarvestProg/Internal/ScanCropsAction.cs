@@ -42,8 +42,6 @@ internal static unsafe class ScanCropsAction
     private static readonly TimeSpan RebuildMinWait = TimeSpan.FromSeconds(1); // give vNavmesh time to drop the old mesh
     private static readonly TimeSpan RebuildTimeout = TimeSpan.FromMinutes(3);
 
-    // The navmesh is rebuilt at most once per Scan crops click (a rebuild takes a while and won't help twice).
-    private static bool navmeshRebuilt;
     private const int   MaxInteractTries = 3;
 
     private static readonly TimeSpan WalkTimeout      = TimeSpan.FromSeconds(60);
@@ -77,10 +75,6 @@ internal static unsafe class ScanCropsAction
 
     public static void Enqueue(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, int pass = 1)
     {
-        // The walk can rebuild once as a last resort (dead ends / no way found), whether or not the setting is on.
-        if (pass == 1)
-            navmeshRebuilt = false;
-
         runner.Enqueue("Checking location", () =>
         {
             if (IsAtHouse(config, character, house))
@@ -126,16 +120,11 @@ internal static unsafe class ScanCropsAction
 
     /// <summary>
     /// For other actions that walk to garden patches with EnqueueWalk (Start Harvest): call once per ward, before
-    /// the walks. Allows one last-resort navmesh rebuild again, and rebuilds up front if the config window says so.
+    /// the walks. Rebuilds the navmesh up front if the config window says so. (Each walk can also rebuild it once as
+    /// a last resort, when it finds no way to its patch.)
     /// </summary>
     internal static void BeginWalking(ActionRunner runner, Configuration config)
     {
-        runner.Enqueue("Preparing to walk", () =>
-        {
-            navmeshRebuilt = false;
-            return true;
-        });
-
         if (config.RebuildNavmeshBeforeScan)
             EnqueueRebuild(runner);
     }
@@ -153,8 +142,7 @@ internal static unsafe class ScanCropsAction
     /// Rebuilds the ward's navmesh before walking anywhere, every time Scan crops is clicked. vNavmesh's saved
     /// mesh for a housing ward can be stale or missing the estates' fences and gates, which sends paths through
     /// fences or into the dead end by the placard; a fresh build from the game's collision data fixes that.
-    /// The walk's own "rebuild if dead ends persist" is then skipped (a second rebuild won't help), unless this
-    /// one couldn't be started.
+    /// Each walk can still rebuild once more as a last resort, if it finds no way to its patch.
     /// Only once per ward per game session (RebuiltWards): later walks in the same ward reuse that build.
     /// </summary>
     private static void EnqueueRebuild(ActionRunner runner)
@@ -173,7 +161,6 @@ internal static unsafe class ScanCropsAction
                 wardKey = CurrentWardKey();
                 if (wardKey != null && RebuiltWards.Contains(wardKey))
                 {
-                    navmeshRebuilt = true;
                     Plugin.Log.Information($"Navmesh for {wardKey} was already rebuilt this session; not rebuilding.");
                     return true;
                 }
@@ -184,7 +171,6 @@ internal static unsafe class ScanCropsAction
                     return true;
                 }
 
-                navmeshRebuilt = true;
                 Plugin.Log.Information("Scan crops: rebuilding the navmesh.");
                 return false;
             }
@@ -244,8 +230,8 @@ internal static unsafe class ScanCropsAction
     //                and inside the estate as the game sees it; a spot outside it is dropped and the walk re-enters.
     //                near the patch can also be the other side of the estate's fence.
     //   Rebuilding:  the fence / dead-end problem keeps coming back (RebuildAfterStuck dead ends, or no way found
-    //                at all): the navmesh is probably stale, so have vNavmesh rebuild it, wait for that, and start
-    //                planning afresh. At most once per Scan crops click.
+    //                at all, every spot unreachable, or the walk timing out): the navmesh is probably stale, so have
+    //                vNavmesh rebuild it, wait for that, and plan afresh. Once per garden patch; then it aborts.
     // The chosen route is kept for re-tries, so the character can't flip between sides of the fence.
     internal static void EnqueueWalk(ActionRunner runner, Configuration config, HouseEntry house, GardenPatch patch)
     {
@@ -282,13 +268,15 @@ internal static unsafe class ScanCropsAction
         var enterReach   = YardReach; // done this close to enterTarget (half the starting distance)
         var enterTries   = 0;
 
-        // Has vNavmesh rebuild the navmesh and forgets everything learnt from the old one.
-        // False if it's been done already this scan or couldn't be started.
+        // Has vNavmesh rebuild the navmesh and forgets everything learnt from the old one, then plans afresh.
+        // Once per garden patch (a second rebuild for the same patch won't help): false if it's been done for this
+        // patch already or couldn't be started. Used instead of aborting whenever no way to the patch is found.
+        var rebuiltForPatch = false;
         bool TryRebuild(string why)
         {
-            if (navmeshRebuilt)
+            if (rebuiltForPatch)
                 return false;
-            navmeshRebuilt = true;
+            rebuiltForPatch = true;
 
             NavmeshIpc.Stop();
             if (!NavmeshIpc.Rebuild())
@@ -359,6 +347,9 @@ internal static unsafe class ScanCropsAction
 
             if (now - started > WalkTimeout)
             {
+                if (TryRebuild($"couldn't reach {patch.Name} within {WalkTimeout.TotalSeconds} seconds"))
+                    return false;
+
                 runner.Abort($"couldn't reach {patch.Name} within {WalkTimeout.TotalSeconds} seconds.",
                     "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again.");
                 return false;
@@ -452,9 +443,8 @@ internal static unsafe class ScanCropsAction
                         if (TryRebuild($"no way to {patch.Name} found"))
                             return false;
 
-                        runner.Abort($"vNavmesh couldn't find a way to {patch.Name}.",
-                            "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again. "
-                          + "If this keeps happening, rebuild the navmesh in /vnav.");
+                        runner.Abort($"vNavmesh couldn't find a way to {patch.Name} (a navmesh rebuild was tried if it could be started).",
+                            "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again.");
                         return false;
                     }
 
@@ -482,6 +472,9 @@ internal static unsafe class ScanCropsAction
 
                     if (spots.Count == 0)
                     {
+                        if (TryRebuild($"every spot next to {patch.Name} turned out to be unreachable"))
+                            return false;
+
                         runner.Abort($"every spot next to {patch.Name} turned out to be unreachable.",
                             "Walk next to the garden patch yourself (inside the estate's fence), then click Scan crops again.");
                         return false;
