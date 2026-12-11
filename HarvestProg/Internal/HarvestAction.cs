@@ -856,6 +856,15 @@ internal static unsafe class HarvestAction
             var plot     = Plot();
             var agent    = AgentHousingPlant.Instance();
             var fishmeal = Items.FishMealId;
+
+            // "This crop has already been sufficiently fertilized.": nothing to do, go on to watering.
+            // Not a problem, so it isn't listed in the summary.
+            if (InteractionErrors.AlreadyFertilizedSince(stateSince))
+            {
+                Plugin.Log.Information($"{Bed()}: already sufficiently fertilized; skipping fertilizing.");
+                SetState(BedState.Close);
+                return false;
+            }
             switch (phase)
             {
                 case Phase.WaitWindow:

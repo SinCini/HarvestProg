@@ -218,6 +218,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - If **not harvestable**:
      - [x] Fertilize and water each plot
        - [x] Fertilize: "Fertilize Crop", then pick Fish Meal from the item list *(added)*
+         - [x] "This crop has already been sufficiently fertilized.": skip fertilizing for that plot and go on to watering *(not listed in the summary)*
        - [x] Water: "Tend Crop" *(added)*
    - If **harvestable**:
      - [x] Harvest
