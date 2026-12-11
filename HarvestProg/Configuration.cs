@@ -22,6 +22,13 @@ public class Configuration : IPluginConfiguration
     /// </summary>
     public bool RebuildNavmeshBeforeScan { get; set; } = false;
 
+    /// <summary>
+    /// Start Harvest teleports to each house before walking to its garden patches, even when the character is
+    /// already in the house's ward, so every house starts from the same place (the estate's entrance). On by
+    /// default. Off: a character already in the ward walks from where it stands.
+    /// </summary>
+    public bool TeleportToHouseFirst { get; set; } = true;
+
     /// <summary>All tracked characters, with their houses, garden patches and crops.</summary>
     public List<CharacterEntry> Characters { get; set; } = new();
 

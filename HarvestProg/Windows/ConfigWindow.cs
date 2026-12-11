@@ -18,7 +18,7 @@ public class ConfigWindow : Window, IDisposable
         Flags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar |
                 ImGuiWindowFlags.NoScrollWithMouse;
 
-        Size = new Vector2(460, 225);
+        Size = new Vector2(460, 285);
         SizeCondition = ImGuiCond.Always;
 
         configuration = plugin.Configuration;
@@ -71,6 +71,20 @@ public class ConfigWindow : Window, IDisposable
                            + "later walks in the same ward (another patch, house or run) reuse that build.\n"
                            + "Off (default): walks with the navmesh vNavmesh already has, and only rebuilds it\n"
                            + "as a last resort, after 2 dead ends or when no way is found.");
+
+        ImGui.Separator();
+        ImGui.TextDisabled("Start Harvest");
+        var teleportFirst = configuration.TeleportToHouseFirst;
+        if (ImGui.Checkbox("Always teleport to the house first", ref teleportFirst))
+        {
+            configuration.TeleportToHouseFirst = teleportFirst;
+            configuration.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("On (default): teleports to each house before walking to its garden patches, even when the\n"
+                           + "character is already in the house's ward, so every house starts from the estate's entrance.\n"
+                           + "Each teleport costs gil as usual.\n"
+                           + "Off: a character already in the house's ward walks from where it stands.");
 
         // Which build is loaded: compare "Latest change" with the newest commit (git log -1) after rebuilding.
         ImGui.Separator();

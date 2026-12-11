@@ -198,6 +198,7 @@ internal static unsafe class HarvestAction
         var started   = DateTime.MinValue;
         var seenBusy  = false; // Lifestream said it's busy / the teleport cast or zoning started
         DateTime? travelWaitSince = null; // waiting for the character to be in the world
+        var startedAtHouse = false;        // already in the house's ward when the travel began
         DateTime? idleSince = null;
 
         bool Arrived()
@@ -244,7 +245,10 @@ internal static unsafe class HarvestAction
                     return false;
                 }
 
-                if (IsAtHouse(house))
+                // Already in the house's ward: with "Always teleport to the house first" (default) it still
+                // teleports, so every house starts from the estate's entrance; otherwise it walks from here.
+                startedAtHouse = IsAtHouse(house);
+                if (startedAtHouse && !config.TeleportToHouseFirst)
                     return Arrived();
 
                 if (house.WorldId == 0)
@@ -256,6 +260,12 @@ internal static unsafe class HarvestAction
                     mode    = Travel.Teleport;
                     started = now;
                     return false;
+                }
+
+                if (startedAtHouse)
+                {
+                    Plugin.Log.Warning($"Couldn't teleport to {house.DisplayName()}; already in its ward, so walking from here.");
+                    return Arrived();
                 }
 
                 StartLifestream(now);
@@ -272,12 +282,20 @@ internal static unsafe class HarvestAction
                     return false;
                 }
 
-                if (IsAtHouse(house))
+                // Arrived. When it started in the ward already, only once the teleport has actually happened
+                // (the cast / loading screen was seen), or it would count as arrived before the cast even began.
+                if (IsAtHouse(house) && (seenBusy || !startedAtHouse))
                     return Arrived();
 
                 // The teleport never started (interrupted, can't teleport right now...) or didn't end up there.
                 if ((!seenBusy && now - started > TeleportStartTimeout) || now - started > TeleportTimeout)
                 {
+                    if (IsAtHouse(house))
+                    {
+                        Plugin.Log.Warning($"Teleport to {house.DisplayName()} didn't happen; already in its ward, so walking from here.");
+                        return Arrived();
+                    }
+
                     Plugin.Log.Warning($"Teleport to {house.DisplayName()} didn't get there; using Lifestream instead.");
                     StartLifestream(now);
                 }
