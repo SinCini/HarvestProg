@@ -39,6 +39,12 @@ Character
 - [x] **"Start Harvest"** button
 - [x] **"Abort Actions"** button
   - [x] Only appears while the plugin is executing a sequence of actions
+  - [x] Right-aligned on the toolbar's line *(added)*
+- [x] **"Running: <step>"** shown to the left of Abort Actions while actions run, instead of only as its tooltip *(added; "Paused at: <step>" while paused; long step names are cut short, full name in the tooltip)*
+- [x] **"Pause"** button to the left of that, replaced by **"Resume"** while paused *(added; for Start Harvest, Scan crops and Log in)*
+  - [x] Pause stops where it is (also vNavmesh and Lifestream) without an error; Resume starts the same run again with the same Harvest Summary and skips every bed this run already handled or Start Harvest did in the last 2 hours, so it carries on from the bed it was paused at (that bed is looked at again from the start)
+  - [x] Resuming while still in that house's ward walks from there instead of teleporting back to the gate
+  - [x] Start Harvest and the other actions can't start while paused; Abort Actions ends the paused run (with its recap)
 - [x] Hide the **"Add current character"** button (keep the functionality behind it)
   - [x] The current character is added automatically, but only when they enter an estate where they can use the housing menu **and** it has valid garden patches
 
@@ -137,7 +143,7 @@ The plugin requires both of these to be installed to function:
 
 ### Behaviour
 
-Actions run **sequentially** and can be cancelled at any time with the **"Abort Actions"** button.
+Actions run **sequentially** and can be cancelled at any time with the **"Abort Actions"** button, or paused and resumed with **"Pause"** / **"Resume"**.
 
 **Every action that paths somewhere and then interacts** must catch the game's *"Unable to execute action from this location"* error and path closer to the thing it's interacting with, then try again:
 

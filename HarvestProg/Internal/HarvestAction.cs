@@ -75,7 +75,11 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(0.75);
     private static readonly TimeSpan RecentlyWatered    = TimeSpan.FromMinutes(10); // no watering if watered this recently
 
-    public static void Enqueue(Plugin plugin, HarvestSummary summary)
+    /// <param name="resuming">
+    /// Carrying on after Pause, with the same summary: beds handled earlier in the run are skipped, notes aren't
+    /// repeated, and a character already standing in the house's ward walks from there instead of teleporting.
+    /// </param>
+    public static void Enqueue(Plugin plugin, HarvestSummary summary, bool resuming = false)
     {
         var config = plugin.Configuration;
         var runner = plugin.Actions;
@@ -89,12 +93,15 @@ internal static unsafe class HarvestAction
 
         // A character whose beds were all done by Start Harvest in the last 2 hours (e.g. before a crash) isn't
         // logged in to at all.
-        var done = rotation.Where(CharacterDoneRecently).ToList();
+        // Resuming after a pause: the same summary already has these notes (or the character was done in this
+        // run, which isn't news), so they're not added again.
+        var done = rotation.Where(c => CharacterDone(c, summary)).ToList();
         foreach (var character in done)
         {
             rotation.Remove(character);
-            summary.Notes.Add($"{character.DisplayName()}: all beds were done by Start Harvest in the last "
-                            + $"{DoneRecentlyWindow.TotalHours} hours; skipped.");
+            if (!resuming)
+                summary.Notes.Add($"{character.DisplayName()}: all beds were done by Start Harvest in the last "
+                                + $"{DoneRecentlyWindow.TotalHours} hours; skipped.");
         }
 
         for (var i = 0; i < rotation.Count; ++i)
@@ -102,7 +109,7 @@ internal static unsafe class HarvestAction
             var character = rotation[i];
             if (!(i == 0 && character == current))
                 LogInAction.Enqueue(runner, character);
-            EnqueueCharacter(runner, config, character, summary);
+            EnqueueCharacter(runner, config, character, summary, resuming);
         }
 
         runner.Enqueue("Finishing the harvest", () =>
@@ -115,7 +122,8 @@ internal static unsafe class HarvestAction
     }
 
     /// <summary>Once the character is logged in: picks their houses and queues the trip to each.</summary>
-    private static void EnqueueCharacter(ActionRunner runner, Configuration config, CharacterEntry character, HarvestSummary summary)
+    private static void EnqueueCharacter(ActionRunner runner, Configuration config, CharacterEntry character, HarvestSummary summary,
+                                         bool resuming)
     {
         runner.Enqueue($"Planning {character.DisplayName()}", () =>
         {
@@ -130,29 +138,31 @@ internal static unsafe class HarvestAction
             if (HousingWatcher.FillWorldIds(character) > 0)
                 config.Save();
 
-            foreach (var house in character.Houses.Where(h => h.Patches.Any(p => !p.IsFullyRegistered())))
+            foreach (var house in character.Houses.Where(h => !resuming && h.Patches.Any(p => !p.IsFullyRegistered())))
                 summary.Notes.Add($"{character.DisplayName()}: {house.DisplayName()} has garden patches that aren't registered; "
                                 + "run Scan crops there (they're skipped until then).");
 
             var houses = character.Houses.Where(h => h.Patches.Any(p => p.IsFullyRegistered())).ToList();
             if (houses.Count == 0)
             {
-                summary.Notes.Add($"{character.DisplayName()}: no house with registered garden patches; skipped.");
+                if (!resuming)
+                    summary.Notes.Add($"{character.DisplayName()}: no house with registered garden patches; skipped.");
                 return true;
             }
 
-            // Houses whose beds were all done in the last 2 hours aren't travelled to.
-            foreach (var house in houses.Where(HouseDoneRecently).ToList())
+            // Houses whose beds were all done in the last 2 hours (or earlier in this run) aren't travelled to.
+            foreach (var house in houses.Where(h => HouseDone(h, summary)).ToList())
             {
                 houses.Remove(house);
-                summary.Notes.Add($"{character.DisplayName()}: {house.DisplayName()} was done by Start Harvest in the last "
-                                + $"{DoneRecentlyWindow.TotalHours} hours; skipped.");
+                if (!resuming)
+                    summary.Notes.Add($"{character.DisplayName()}: {house.DisplayName()} was done by Start Harvest in the last "
+                                    + $"{DoneRecentlyWindow.TotalHours} hours; skipped.");
             }
 
             runner.InsertAfterCurrent(() =>
             {
                 foreach (var house in houses)
-                    EnqueueHouse(runner, config, character, house, summary);
+                    EnqueueHouse(runner, config, character, house, summary, resuming);
             });
             return true;
         });
@@ -167,16 +177,23 @@ internal static unsafe class HarvestAction
     private static bool DoneRecently(CropPlot plot)
         => plot.LastHarvestRun is { } done && DateTime.UtcNow - done < DoneRecentlyWindow;
 
-    private static bool PatchDoneRecently(GardenPatch patch)
-        => patch.Plots.Count > 0 && patch.Plots.All(DoneRecently);
+    /// <summary>
+    /// Nothing more to do for this bed in this run: done recently, or already handled earlier in this same run
+    /// (before a pause), even if it had a problem. A paused run picks up from the bed after that.
+    /// </summary>
+    private static bool Done(CropPlot plot, HarvestSummary summary)
+        => DoneRecently(plot) || summary.Handled.Contains(plot);
 
-    private static bool HouseDoneRecently(HouseEntry house)
-        => house.Patches.Where(p => p.IsFullyRegistered()).All(PatchDoneRecently);
+    private static bool PatchDone(GardenPatch patch, HarvestSummary summary)
+        => patch.Plots.Count > 0 && patch.Plots.All(p => Done(p, summary));
 
-    private static bool CharacterDoneRecently(CharacterEntry character)
+    private static bool HouseDone(HouseEntry house, HarvestSummary summary)
+        => house.Patches.Where(p => p.IsFullyRegistered()).All(p => PatchDone(p, summary));
+
+    private static bool CharacterDone(CharacterEntry character, HarvestSummary summary)
     {
         var houses = character.Houses.Where(h => h.Patches.Any(p => p.IsFullyRegistered())).ToList();
-        return houses.Count > 0 && houses.All(HouseDoneRecently);
+        return houses.Count > 0 && houses.All(h => HouseDone(h, summary));
     }
 
     /// <summary>True when standing outside in the house's ward, on its world (if known).</summary>
@@ -192,7 +209,8 @@ internal static unsafe class HarvestAction
     /// owns, belongs to or shares). Lifestream's address travel is the fallback: when on another world (it changes
     /// world first), when the Teleport list has no entry for the house, or when the teleport doesn't happen.
     /// </summary>
-    private static void EnqueueHouse(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, HarvestSummary summary)
+    private static void EnqueueHouse(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, HarvestSummary summary,
+                                     bool resuming)
     {
         var result    = summary.For(character.DisplayName(), house.DisplayName());
         var mode      = Travel.None;
@@ -210,7 +228,7 @@ internal static unsafe class HarvestAction
                 if (byTeleport && config.StepForwardAfterTeleport > 0f)
                     EnqueueStepForward(runner, TimeSpan.FromSeconds(config.StepForwardAfterTeleport));
                 ScanCropsAction.BeginWalking(runner, config);
-                foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered() && !PatchDoneRecently(p)))
+                foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered() && !PatchDone(p, summary)))
                 {
                     ScanCropsAction.EnqueueWalk(runner, config, house, patch);
                     EnqueueTend(runner, config, house, patch, result, summary);
@@ -251,8 +269,9 @@ internal static unsafe class HarvestAction
 
                 // Already in the house's ward: with "Always teleport to the house first" (default) it still
                 // teleports, so every house starts from the estate's entrance; otherwise it walks from here.
+                // Resuming after a pause there: it was already at this house, so no teleport back to the gate.
                 startedAtHouse = IsAtHouse(house);
-                if (startedAtHouse && !config.TeleportToHouseFirst)
+                if (startedAtHouse && (!config.TeleportToHouseFirst || resuming))
                     return Arrived();
 
                 if (house.WorldId == 0)
@@ -449,6 +468,7 @@ internal static unsafe class HarvestAction
         var visit      = new BedVisit();
         var bedDone    = false;
         var skippedAtBedStart = 0; // result.Skipped.Count when the current bed started
+        var hasCurrent = false;    // a bed has been started (current is set)
         var tries      = 0;
         var choice     = Choice.None;
         var lastClick  = DateTime.MinValue;
@@ -494,6 +514,11 @@ internal static unsafe class HarvestAction
         // Moves on to the next bed, or finishes the patch.
         bool NextBed()
         {
+            // The bed before this one is handled for this run (done or listed): a resumed run skips it.
+            if (hasCurrent)
+                summary.Handled.Add(Plot());
+            hasCurrent = queue.Count > 0;
+
             if (queue.Count == 0)
                 return true;
 
@@ -536,7 +561,7 @@ internal static unsafe class HarvestAction
                     var recent = 0;
                     for (var i = 0; i < beds.Count && i < patch.Plots.Count; ++i)
                     {
-                        if (DoneRecently(patch.Plots[i]))
+                        if (Done(patch.Plots[i], summary))
                             ++recent;
                         else
                             queue.Enqueue((i, beds[i].EntityId));

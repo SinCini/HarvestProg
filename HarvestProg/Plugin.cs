@@ -56,6 +56,7 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.Save();
         Actions       = new ActionRunner();
         Actions.Aborted += OnActionsAborted;
+        Actions.Paused  += StopHelperPlugins;
 
         ConfigWindow      = new ConfigWindow(this);
         MainWindow        = new MainWindow(this);
@@ -112,6 +113,7 @@ public sealed class Plugin : IDalamudPlugin
         cropWatcher.Dispose();
         interactionErrors.Dispose();
         Actions.Aborted -= OnActionsAborted;
+        Actions.Paused  -= StopHelperPlugins;
         Actions.Dispose();
 
         CommandManager.RemoveHandler(CommandName);
@@ -154,6 +156,20 @@ public sealed class Plugin : IDalamudPlugin
         harvestSummary = new HarvestSummary();
         HarvestSummaryWindow.Summary = harvestSummary;
         HarvestAction.Enqueue(this, harvestSummary);
+        Actions.ResumeWith = ResumeHarvest;
+    }
+
+    /// <summary>
+    /// Carries on a paused Start Harvest: the same run again, with the same summary. Beds already done count as
+    /// "done recently" and are skipped, so it picks up at the bed it was paused on.
+    /// </summary>
+    private void ResumeHarvest()
+    {
+        if (harvestSummary is not { Finished: null } summary)
+            return;
+
+        HarvestAction.Enqueue(this, summary, resuming: true);
+        Actions.ResumeWith = ResumeHarvest;
     }
 
     /// <summary>Opens the Harvest Summary window on the given run.</summary>
@@ -168,6 +184,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (Actions.IsRunning)
             return "Other actions are still running.";
+        if (Actions.IsPaused)
+            return "Actions are paused; click Resume or Abort Actions first.";
 
         var missing = Dependencies.Missing();
         return missing.Count > 0 ? $"Requires {string.Join(" and ", missing)} to be installed and enabled." : null;
@@ -188,10 +206,25 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         LogInAction.Enqueue(Actions, character);
+        Actions.ResumeWith = () => LogInto(character);
     }
 
     // "Abort Actions" also stops Lifestream (logging in) and vNavmesh (walking) if they're working for us.
     private void OnActionsAborted()
+    {
+        StopHelperPlugins();
+
+        // A Start Harvest run that was stopped still gets its recap, marked as stopped early.
+        if (harvestSummary is { Finished: null } summary)
+        {
+            summary.Finish("aborted (see the red chat lines for why).");
+            ChatGui.Print($"[HarvestProg] {summary.ChatLine()}");
+            ShowHarvestSummary(summary);
+        }
+    }
+
+    // Pause and Abort stop Lifestream (travelling, logging in) and vNavmesh (walking) if they're working for us.
+    private void StopHelperPlugins()
     {
         try
         {
@@ -202,15 +235,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (System.Exception ex)
         {
-            Log.Warning(ex, "Couldn't ask Lifestream to abort.");
-        }
-
-        // A Start Harvest run that was stopped still gets its recap, marked as stopped early.
-        if (harvestSummary is { Finished: null } summary)
-        {
-            summary.Finish("aborted (see the red chat lines for why).");
-            ChatGui.Print($"[HarvestProg] {summary.ChatLine()}");
-            ShowHarvestSummary(summary);
+            Log.Warning(ex, "Couldn't stop Lifestream / vNavmesh.");
         }
     }
 
@@ -224,5 +249,6 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         ScanCropsAction.Enqueue(Actions, Configuration, character, house);
+        Actions.ResumeWith = () => ScanCrops(character, house); // registered patches are skipped
     }
 }

@@ -14,7 +14,7 @@ using HarvestProg.Internal;
 namespace HarvestProg.Windows;
 
 // Main menu from the parity list:
-//   [Start Harvest] [Abort Actions, only while actions run]
+//   [Start Harvest] [settings]          [Pause / Resume] Running: <step> [Abort Actions]  (right side: only while actions run or are paused)
 //   Character list  (rotation toggle | log in | per-character config)
 //     House list (personal, FC and shared estates; max 1 / 1 / 2)  [Scan crops]
 //       Garden patch list (max 1 / 2 / 3 for small / medium / large houses)
@@ -105,24 +105,12 @@ public class MainWindow : Window, IDisposable
     {
         // Characters aren't added by hand: HousingWatcher adds the current character the first time
         // they walk onto one of their estates that has garden patches.
-        var running = plugin.Actions.IsRunning;
-        using (ImRaii.Disabled(running))
+        var actions = plugin.Actions;
+        var busy    = actions.IsRunning || actions.IsPaused;
+        using (ImRaii.Disabled(busy))
         {
             if (ImGui.Button("Start Harvest"))
                 plugin.StartHarvest();
-        }
-
-        // "Abort Actions" only exists while actions are running.
-        if (running)
-        {
-            ImGui.SameLine();
-            using (ImRaii.PushColor(ImGuiCol.Button, WitheredColor with { W = 0.6f }))
-            {
-                if (ImGui.Button("Abort Actions"))
-                    plugin.Actions.Abort("stopped by the user.");
-            }
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"Running: {plugin.Actions.CurrentStep}");
         }
 
         ImGui.SameLine();
@@ -130,6 +118,72 @@ public class MainWindow : Window, IDisposable
             plugin.ToggleConfigUi();
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Plugin settings");
+
+        if (busy)
+            DrawActionControls();
+    }
+
+    // Right-aligned on the toolbar's line, while actions run or are paused:
+    //   [Pause / Resume]  Running: <step>  [Abort Actions]
+    // Pause only shows for actions that can carry on afterwards (ActionRunner.ResumeWith).
+    private void DrawActionControls()
+    {
+        var actions = plugin.Actions;
+        var style   = ImGui.GetStyle();
+        var spacing = style.ItemSpacing.X;
+
+        float ButtonWidth(string label)
+            => ImGui.CalcTextSize(label).X + style.FramePadding.X * 2;
+
+        var pauseLabel = actions.IsPaused ? "Resume" : "Pause";
+        var showPause  = actions.IsPaused || actions.CanPause;
+        var status     = actions.IsPaused ? $"Paused at: {actions.PausedStep}" : $"Running: {actions.CurrentStep}";
+        const string abortLabel = "Abort Actions";
+
+        // Long step names are cut short so the buttons stay on screen; the full name is in the tooltip.
+        var fixedWidth = ButtonWidth(abortLabel) + spacing + (showPause ? ButtonWidth(pauseLabel) + spacing : 0);
+        var maxStatus  = MathF.Max(80f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.6f - fixedWidth);
+        var shown      = status;
+        while (shown.Length > 4 && ImGui.CalcTextSize(shown).X > maxStatus)
+            shown = shown[..^4] + "...";
+        var total = fixedWidth + ImGui.CalcTextSize(shown).X + spacing;
+
+        // Right-align on the same line as Start Harvest, or on a line of its own if it doesn't fit there.
+        ImGui.SameLine();
+        var right = ImGui.GetWindowContentRegionMax().X;
+        var x     = right - total;
+        if (x < ImGui.GetCursorPosX())
+            ImGui.NewLine();
+        ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX(), right - total));
+
+        if (showPause)
+        {
+            if (ImGui.Button(pauseLabel))
+            {
+                if (actions.IsPaused)
+                    actions.Resume();
+                else
+                    actions.Pause();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(actions.IsPaused
+                    ? "Carry on where it was paused. Beds already done are skipped."
+                    : "Stop here and remember where. Resume carries on from the bed it was at\n"
+                    + "(that bed is looked at again from the start).");
+            ImGui.SameLine();
+        }
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(actions.IsPaused ? WiltingColor : HealthyColor, shown);
+        if (shown != status && ImGui.IsItemHovered())
+            ImGui.SetTooltip(status);
+
+        ImGui.SameLine();
+        using (ImRaii.PushColor(ImGuiCol.Button, WitheredColor with { W = 0.6f }))
+        {
+            if (ImGui.Button(abortLabel))
+                actions.Abort("stopped by the user.");
+        }
     }
 
     private void DrawCharacter(CharacterEntry character, int index)

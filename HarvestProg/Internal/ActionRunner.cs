@@ -69,16 +69,70 @@ internal sealed class ActionRunner : IDisposable
     /// <summary>Raised after Abort(), so work handed to other plugins (e.g. Lifestream) can be stopped too.</summary>
     public event Action? Aborted;
 
+    /// <summary>Raised after Pause(), so work handed to other plugins (vNavmesh, Lifestream) can be stopped too.</summary>
+    public event Action? Paused;
+
     /// <summary>
-    /// Stops everything that's queued. reason is printed to chat as an error;
+    /// How to carry on after a pause: starts the same action again (e.g. Start Harvest with the same summary).
+    /// Set by whoever starts a pausable action, right after queueing it. The actions themselves skip whatever is
+    /// already done (Start Harvest skips beds it finished in the last 2 hours, Scan crops skips registered
+    /// patches), so starting again carries on where it was paused. Null = this action can't be paused.
+    /// </summary>
+    public Action? ResumeWith { get; set; }
+
+    /// <summary>True between Pause() and Resume() / Abort(). Nothing runs meanwhile.</summary>
+    public bool IsPaused { get; private set; }
+
+    /// <summary>The step that was running when Pause() was clicked, for the UI.</summary>
+    public string? PausedStep { get; private set; }
+
+    /// <summary>True while running a step that can be paused (the action set ResumeWith).</summary>
+    public bool CanPause
+        => IsRunning && ResumeWith != null;
+
+    /// <summary>
+    /// Stops what's queued without an error, keeping ResumeWith for Resume(). Whatever the current step was in
+    /// the middle of (a bed half tended, a walk) is done again from its start on Resume.
+    /// </summary>
+    public void Pause()
+    {
+        if (!CanPause)
+            return;
+
+        PausedStep = CurrentStep;
+        steps.Clear();
+        IsPaused = true;
+        Plugin.ChatGui.Print($"[HarvestProg] Paused at: {PausedStep}. Click Resume to carry on.");
+        Paused?.Invoke();
+    }
+
+    /// <summary>Carries on after Pause(), by starting the paused action again.</summary>
+    public void Resume()
+    {
+        if (!IsPaused)
+            return;
+
+        var resume = ResumeWith;
+        IsPaused   = false;
+        PausedStep = null;
+        ResumeWith = null;
+        Plugin.ChatGui.Print("[HarvestProg] Resuming.");
+        resume?.Invoke();
+    }
+
+    /// <summary>
+    /// Stops everything that's queued (or paused). reason is printed to chat as an error;
     /// howToFix, if given, is printed on its own line after it so the user can't miss it.
     /// </summary>
     public void Abort(string reason, string? howToFix = null)
     {
-        if (!IsRunning)
+        if (!IsRunning && !IsPaused)
             return;
 
         steps.Clear();
+        IsPaused   = false;
+        PausedStep = null;
+        ResumeWith = null;
         Plugin.ChatGui.PrintError($"[HarvestProg] Actions aborted: {reason}");
         if (howToFix != null)
             Plugin.ChatGui.PrintError($"[HarvestProg] HOW TO FIX: {howToFix}");
@@ -108,5 +162,9 @@ internal sealed class ActionRunner : IDisposable
         // The step may have called Abort() itself, which already emptied the queue.
         if (finished && steps.Count > 0)
             steps.RemoveAt(0);
+
+        // Finished on its own: there's nothing left to resume.
+        if (steps.Count == 0)
+            ResumeWith = null;
     }
 }

@@ -37,6 +37,9 @@ internal sealed class HarvestSummary
     /// <summary>Notes that aren't about one house (a character without registered patches, say).</summary>
     public List<string> Notes { get; } = new();
 
+    /// <summary>Beds this run has finished with (done, or listed as needing attention). Resume skips them.</summary>
+    public HashSet<Data.CropPlot> Handled { get; } = new();
+
     public HouseResult For(string character, string house)
     {
         var result = Houses.FirstOrDefault(h => h.Character == character && h.House == house);
