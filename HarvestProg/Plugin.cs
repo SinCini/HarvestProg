@@ -52,6 +52,8 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        if (Configuration.ApplyDefaults())
+            Configuration.Save();
         Actions       = new ActionRunner();
         Actions.Aborted += OnActionsAborted;
 

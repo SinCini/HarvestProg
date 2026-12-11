@@ -131,8 +131,13 @@ public class CropPlot
     /// <summary>Item id of the seed currently in the bed, 0 for none.</summary>
     public uint SeedItemId { get; set; }
 
-    /// <summary>Item id of the soil currently in the bed, 0 for none.</summary>
-    public uint SoilItemId { get; set; }
+    /// <summary>
+    /// Item id of the soil currently in the bed. The game never says which soil a bed has, so it starts as
+    /// Grade 3 Thanalan Topsoil (DefaultSoilItemId), the usual one; planting with another soil replaces it.
+    /// </summary>
+    public uint SoilItemId { get; set; } = DefaultSoilItemId;
+
+    public const uint DefaultSoilItemId = Internal.Items.G3ThanalanTopsoilId;
 
     // "Next" is picked by hand in the Garden Patch window and used for the next planting.
 

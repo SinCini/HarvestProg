@@ -1,6 +1,7 @@
 using Dalamud.Configuration;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarvestProg.Data;
 
 namespace HarvestProg;
@@ -23,6 +24,25 @@ public class Configuration : IPluginConfiguration
 
     /// <summary>All tracked characters, with their houses, garden patches and crops.</summary>
     public List<CharacterEntry> Characters { get; set; } = new();
+
+    /// <summary>
+    /// Fills in defaults that older config files don't have: a saved "no soil" (0) becomes Grade 3 Thanalan
+    /// Topsoil. Called once after loading. Returns true if anything changed.
+    /// </summary>
+    public bool ApplyDefaults()
+    {
+        var changed = false;
+        foreach (var plot in Characters.SelectMany(c => c.Houses).SelectMany(h => h.Patches).SelectMany(p => p.Plots))
+        {
+            if (plot.SoilItemId == 0)
+            {
+                plot.SoilItemId = CropPlot.DefaultSoilItemId;
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
 
     // The below exists just to make saving less cumbersome
     public void Save()

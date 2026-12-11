@@ -93,6 +93,7 @@ Character
 - [x] **Crop state** — shows the crop's current state
   - [x] Not a dropdown, since the value is read from the plant itself
 - [x] **Current Soil** — in-game icon of the soil in the plot *(formerly "Active soil")*
+  - [x] Defaults to **Grade 3 Thanalan Topsoil** *(the game never says which soil a bed has; planting with another soil replaces it. Saved plots without a soil were set to it too)*
   - [x] View only, no interactivity
 - [x] **Current Seed** — in-game icon of the seed in the plot *(formerly "Active seed")*
   - [x] View only, no interactivity
