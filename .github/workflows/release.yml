@@ -42,7 +42,10 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        gh release create "${{ github.ref_name }}" ".\HarvestProg\bin\Release\HarvestProg\latest.zip" `
+        $zip = Get-ChildItem -Path .\HarvestProg\bin -Recurse -Filter latest.zip | Select-Object -First 1
+        if (-not $zip) { throw "latest.zip was not built" }
+        Write-Host "Publishing $($zip.FullName)"
+        gh release create "${{ github.ref_name }}" $zip.FullName `
           --title "Harvest Prog ${{ github.ref_name }}" --generate-notes
 
     - name: Update repo.json on master

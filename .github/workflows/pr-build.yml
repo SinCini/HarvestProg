@@ -30,6 +30,6 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: HarvestProg
-        path: .\HarvestProg\bin\Release\HarvestProg\*
+        path: .\HarvestProg\bin\x64\Release\HarvestProg\*
         if-no-files-found: error
         retention-days: 1
