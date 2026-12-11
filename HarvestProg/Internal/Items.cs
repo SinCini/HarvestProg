@@ -69,33 +69,9 @@ internal static class Items
         return soilIds.Contains(itemId);
     }
 
-    private static readonly Dictionary<string, uint> idByEnglishName = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// An item's id from its English name (e.g. "Fishmeal"), whatever language the client uses; 0 if there's
-    /// no such item. Looked up once per name, then remembered.
-    /// </summary>
-    public static uint IdByEnglishName(string name)
-    {
-        if (idByEnglishName.TryGetValue(name, out var cached))
-            return cached;
-
-        uint found = 0;
-        foreach (var item in Plugin.DataManager.GetExcelSheet<Item>(ClientLanguage.English))
-        {
-            if (item.Name.ToString().Equals(name, StringComparison.OrdinalIgnoreCase))
-            {
-                found = item.RowId;
-                break;
-            }
-        }
-
-        if (found == 0)
-            Plugin.Log.Warning($"No item called \"{name}\" in the game data; its count will show 0.");
-
-        idByEnglishName[name] = found;
-        return found;
-    }
+    // Item ids from the game's Item sheet (checked against the game data). Ids work in every client language.
+    public const uint FishMealId          = 7767; // "Fish Meal": the fertilizer
+    public const uint G3ThanalanTopsoilId = 7766; // "Grade 3 Thanalan Topsoil"
 
     /// <summary>How many of the item are in the main inventory (all four pages, NQ and HQ together).</summary>
     public static int CountInInventory(uint itemId)

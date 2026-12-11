@@ -193,13 +193,13 @@ public class MainWindow : Window, IDisposable
             ImGui.SetTooltip((isCurrent ? "Logged in right now\n" : string.Empty)
                            + (urgent == PlotHealth.Unknown ? "No watering data yet" : $"Most urgent crop: {urgent}"));
 
-        // Shorthand inventory counts after the name: FM = Fishmeal, G3T = Grade 3 Thanalan Topsoil.
+        // Shorthand inventory counts after the name: FM = Fish Meal, G3T = Grade 3 Thanalan Topsoil.
         if (isCurrent)
             UpdateInventoryCounts(character);
         ImGui.SameLine();
         ImGui.TextDisabled($"FM {Count(character.FishmealCount)}  G3T {Count(character.G3TopsoilCount)}");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("FM = Fishmeal, G3T = Grade 3 Thanalan Topsoil (main inventory)\n"
+            ImGui.SetTooltip("FM = Fish Meal, G3T = Grade 3 Thanalan Topsoil (main inventory)\n"
                            + (isCurrent ? "Live count"
                               : character.InventorySeen is { } seen ? $"Last seen {FormatSince(seen, DateTime.UtcNow)}, while logged in"
                               : "Not seen yet: log in to this character once"));
@@ -214,15 +214,13 @@ public class MainWindow : Window, IDisposable
             DrawHouse(character, character.Houses[h], h);
     }
 
-    private const string FishmealName  = "Fishmeal";
-    private const string G3TopsoilName = "Grade 3 Thanalan Topsoil";
     private DateTime     inventoryCheckedAt = DateTime.MinValue;
 
     private static string Count(int? count)
         => count?.ToString() ?? "?";
 
     /// <summary>
-    /// Reads the logged-in character's Fishmeal / G3 Thanalan Topsoil counts (at most twice a second) and saves
+    /// Reads the logged-in character's Fish Meal / G3 Thanalan Topsoil counts (at most twice a second) and saves
     /// them on the character, so they can still be shown after logging over to someone else.
     /// The config file is only saved when a count actually changed.
     /// </summary>
@@ -233,8 +231,8 @@ public class MainWindow : Window, IDisposable
             return;
         inventoryCheckedAt = now;
 
-        var fishmeal = Items.CountInInventory(Items.IdByEnglishName(FishmealName));
-        var topsoil  = Items.CountInInventory(Items.IdByEnglishName(G3TopsoilName));
+        var fishmeal = Items.CountInInventory(Items.FishMealId);
+        var topsoil  = Items.CountInInventory(Items.G3ThanalanTopsoilId);
         // Also save every few minutes, so "last seen" for this character stays roughly right after logging out.
         var changed  = character.FishmealCount != fishmeal || character.G3TopsoilCount != topsoil
                     || character.InventorySeen == null || now - character.InventorySeen > TimeSpan.FromMinutes(5);

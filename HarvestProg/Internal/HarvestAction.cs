@@ -41,8 +41,7 @@ internal static unsafe class HarvestAction
     private const string PlantOption     = "Plant Seeds";
     private const string FertilizeOption = "Fertilize Crop";
 
-    private const string FishmealName   = "Fishmeal";
-    private const string NoFishmealNote = "Out of Fishmeal: crops were watered but not fertilized.";
+    private const string NoFishmealNote = "Out of Fish Meal: crops were watered but not fertilized.";
 
     private const string CropMenu       = "SelectString";
     private const string PlantingMenu   = "HousingGardening";
@@ -497,7 +496,7 @@ internal static unsafe class HarvestAction
                 if (fertilize >= 0 && !visit.FertilizeTried)
                 {
                     visit.FertilizeTried = true;
-                    if (Items.CountInInventory(Items.IdByEnglishName(FishmealName)) > 0)
+                    if (Items.CountInInventory(Items.FishMealId) > 0)
                         pick = Pick(fertilize, Choice.Fertilize);
                     else if (!summary.Notes.Contains(NoFishmealNote))
                         summary.Notes.Add(NoFishmealNote);
@@ -689,12 +688,12 @@ internal static unsafe class HarvestAction
         }
 
         // "Fertilize Crop": the game offers the fertilizers in the inventory through the same planting agent.
-        // Fishmeal is picked there; "You fertilize the crop." confirms it.
+        // Fish Meal is picked there; "You fertilize the crop." confirms it.
         bool Fertilizing(DateTime now)
         {
             var plot     = Plot();
             var agent    = AgentHousingPlant.Instance();
-            var fishmeal = Items.IdByEnglishName(FishmealName);
+            var fishmeal = Items.FishMealId;
             switch (phase)
             {
                 case Phase.WaitWindow:
@@ -708,8 +707,8 @@ internal static unsafe class HarvestAction
                     {
                         if (now - phaseSince > WindowTimeout)
                         {
-                            LogAgent(agent, "fertilizing (no Fishmeal offered)");
-                            FailFertilizing(agent, "the game didn't offer Fishmeal to pick");
+                            LogAgent(agent, "fertilizing (no Fish Meal offered)");
+                            FailFertilizing(agent, "the game didn't offer Fish Meal to pick");
                         }
                         return false;
                     }
@@ -724,7 +723,7 @@ internal static unsafe class HarvestAction
 
                 case Phase.WaitDone:
                 {
-                    // A confirmation, if the game asks one, is only answered yes when it's about Fishmeal.
+                    // A confirmation, if the game asks one, is only answered yes when it's about Fish Meal.
                     if (ScanCropsAction.IsVisible(Confirmation) && now - lastClick > TimeSpan.FromMilliseconds(500))
                     {
                         lastClick = now;

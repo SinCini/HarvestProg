@@ -46,7 +46,7 @@ Character
 
 - [x] Highlight current character name *(the logged-in character's name is drawn in light blue)*
 - [x] Change background panel of the character name to most urgent last-watered state color but with 50% opacity *(worst of any of their crops: red withered > yellow wilting > green healthy; no panel until a crop has watering data; hover the name to see it)*
-- [x] Shorthand inventory count of fish meal (FM) *(shown after the name; live for the logged-in character, otherwise the count saved the last time they were logged in; "?" until then)* **Remove this after changing Fish meal is two words and not 1 word, so fix that and find the correct item ID**
+- [x] Shorthand inventory count of fish meal (FM) *(shown after the name; live for the logged-in character, otherwise the count saved the last time they were logged in; "?" until then; item 7767, "Fish Meal")*
 - [x] Shorthand inventory count of Grade 3 Thanalan topsoil (G3T) *(same as FM; hover the counts for details)*
 - [x] Toggle: include in rotation
 - [x] Button: log in to this character
@@ -199,8 +199,8 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 
 - [x] Only characters in the rotation, and only houses with at least one **registered** garden patch
   - [x] A house with unregistered patches gets a note to run **Scan crops** there first, and its unregistered patches are skipped *(the note is in the Harvest Summary window)*
-- [x] Check the inventory has what the run needs: **Fishmeal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting *(checked at each bed when it's needed)*
-  - [x] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run) *(no Fishmeal: crops are only watered, noted once; a missing seed / soil: that bed is listed. Both in the Harvest Summary window; the chat line counts them)*
+- [x] Check the inventory has what the run needs: **Fish Meal** for fertilizing, plus each plot's **Next Seed** / **Next Soil** for replanting *(checked at each bed when it's needed)*
+  - [x] Missing items: skip that step for those plots and list them in chat at the end (don't abort the whole run) *(no Fish Meal: crops are only watered, noted once; a missing seed / soil: that bed is listed. Both in the Harvest Summary window; the chat line counts them)*
 - [x] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail; checked before each harvest, a full inventory skips that bed and lists it)*
 
 1. [x] Teleports to the first house on the housing list of current character
@@ -215,7 +215,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - [x] Click through the crop status dialogue, then read the crop menu to see which case applies *(added; menu options are matched in English for now)*
    - If **not harvestable**:
      - [x] Fertilize and water each plot
-       - [x] Fertilize: "Fertilize Crop", then pick Fishmeal from the item list *(added)*
+       - [x] Fertilize: "Fertilize Crop", then pick Fish Meal from the item list *(added)*
        - [x] Water: "Tend Crop" *(added)*
    - If **harvestable**:
      - [x] Harvest
@@ -233,7 +233,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - [x] Reuse **Log in to character** (Lifestream) *(added)*
 6. [x] Wait for log-in and repeat starting from 1
 7. [x] After the last character, show a recap of the run *(added)*:
-   - [x] In a new **summary window**: plots harvested / replanted / fertilized / watered (per character and house), and anything skipped and why (locked and fully grown, missing seeds / soil / Fishmeal, unregistered patches, inventory full) *(updates live while the run goes; opens by itself at the end, also when the run is aborted)*
+   - [x] In a new **summary window**: plots harvested / replanted / fertilized / watered (per character and house), and anything skipped and why (locked and fully grown, missing seeds / soil / Fish Meal, unregistered patches, inventory full) *(updates live while the run goes; opens by itself at the end, also when the run is aborted)*
    - [x] As a chat message: the totals, plus how many plots were skipped
 
 - [x] "Abort Actions" stops the run at any point *(added; same as the other actions)*
