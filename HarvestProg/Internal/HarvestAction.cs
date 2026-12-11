@@ -71,8 +71,7 @@ internal static unsafe class HarvestAction
     private const int ConfirmSteps = 10;// PlantStepWait steps to wait for "Prepare the bed...?" after confirming
     private static readonly TimeSpan PlantStepWait      = TimeSpan.FromSeconds(0.6);
     private static readonly TimeSpan PlantAnimation     = TimeSpan.FromSeconds(2);   // after "You plant seeds..."
-    private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
-    private static readonly TimeSpan HarvestAnimation   = TimeSpan.FromSeconds(3);   // after harvesting, before the next interaction
+    private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(0.75);
     private static readonly TimeSpan RecentlyWatered    = TimeSpan.FromMinutes(10); // no watering if watered this recently
 
     public static void Enqueue(Plugin plugin, HarvestSummary summary)
@@ -704,7 +703,6 @@ internal static unsafe class HarvestAction
                     ++result.Harvested;
                     visit.Harvested = true;
                     plot.Stage      = PlantStage.Empty;
-                    holdUntil       = now + HarvestAnimation; // let the harvest animation finish before planting
                     break;
                 case Choice.Tend:
                     ++result.Watered;
