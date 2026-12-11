@@ -356,7 +356,7 @@ internal static unsafe class HarvestAction
         // True when the bed needs no watering (done this visit, or watered in the last 10 minutes), so after
         // fertilizing there's nothing left to do and the bed needn't be looked at again.
         bool WateringDone()
-            => visit.Watered || (Plot().LastWatered is { } watered && DateTime.UtcNow - watered < RecentlyWatered);
+            => visit.Watered || (Plot().LastTended is { } tended && DateTime.UtcNow - tended < RecentlyWatered);
 
         // Ends this bed's visit: close what's open, then go on with the next bed.
         void FinishBed()
@@ -625,10 +625,10 @@ internal static unsafe class HarvestAction
                         summary.Notes.Add(NoFishmealNote);
                 }
 
-                // Watered in the last 10 minutes (by hand, an earlier run, or planting just now): no need again.
-                var recentlyWatered = plot.LastWatered is { } watered && DateTime.UtcNow - watered < RecentlyWatered;
+                // Tended in the last 10 minutes (by hand or an earlier run): no need again. Planting doesn't count.
+                var recentlyWatered = plot.LastTended is { } tended && DateTime.UtcNow - tended < RecentlyWatered;
                 if (recentlyWatered && !visit.Watered)
-                    Plugin.Log.Information($"{Bed()}: watered {(DateTime.UtcNow - plot.LastWatered!.Value).TotalMinutes:0.#} min ago; skipping watering.");
+                    Plugin.Log.Information($"{Bed()}: tended {(DateTime.UtcNow - plot.LastTended!.Value).TotalMinutes:0.#} min ago; skipping watering.");
 
                 if (pick < 0 && !visit.Watered && !recentlyWatered)
                     pick = Pick(tend, Choice.Tend);

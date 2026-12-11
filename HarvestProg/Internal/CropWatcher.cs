@@ -186,6 +186,7 @@ internal sealed class CropWatcher : IDisposable
             // The state line on its own comes right after choosing "Tend Crop".
             plot.LastStatus  = text;
             plot.LastWatered = now;
+            plot.LastTended  = now;
         }
         else if (GameText.Matches(text, GameText.Fertilized))
         {
@@ -197,6 +198,7 @@ internal sealed class CropWatcher : IDisposable
             plot.Stage          = PlantStage.Empty;
             plot.LastStatus     = text;
             plot.LastWatered    = null;
+            plot.LastTended     = null;
             plot.LastFertilized = null;
         }
         else if (GameText.Matches(text, GameText.PlantedSeeds))

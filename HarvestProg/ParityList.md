@@ -217,7 +217,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
    - [x] Click through the crop status dialogue, then read the crop menu to see which case applies *(added; menu options are matched in English for now)*
    - If **not harvestable**:
      - [x] Fertilize and water each plot
-       - [x] Skip watering if the plot was watered in the last 10 minutes *(by hand, an earlier run, or planting it just now)*
+       - [x] Skip watering if the plot was watered in the last 10 minutes *(by hand or an earlier run; planting doesn't count, so a freshly planted bed is still watered)*
        - [x] Fertilize: "Fertilize Crop", then pick Fish Meal from the item list *(added)*
          - [x] "This crop has already been sufficiently fertilized.": skip fertilizing for that plot and go on to watering *(not listed in the summary)*
        - [x] Water: "Tend Crop" *(added)*

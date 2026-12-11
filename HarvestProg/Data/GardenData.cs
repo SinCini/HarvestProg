@@ -166,6 +166,10 @@ public class CropPlot
     public string    LastStatus     { get; set; } = string.Empty;
     public DateTime? LastChecked    { get; set; }
     public DateTime? LastWatered    { get; set; }
+
+    /// <summary>Last time "Tend Crop" was used on it (LastWatered also counts planting). Start Harvest skips
+    /// watering within 10 minutes of this.</summary>
+    public DateTime? LastTended     { get; set; }
     public DateTime? LastFertilized { get; set; }
 
     /// <summary>"Harvest Locked": a locked plot is never changed automatically, only by hand.</summary>
