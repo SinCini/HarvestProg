@@ -46,6 +46,7 @@ internal static unsafe class HarvestAction
 
     private const string CropMenu       = "SelectString";
     private const string PlantingMenu   = "HousingGardening";
+    private const string ConfirmButton  = "Confirm"; // the Gardening window's button (English)
     private const string StatusDialogue = "Talk";
     private const string Confirmation   = "SelectYesno";
     private const string HarvestResult  = "HousingHarvest"; // "obtained <crop>" after harvesting
@@ -789,7 +790,9 @@ internal static unsafe class HarvestAction
                                     LogAgent(agent, "planting: filled the selected items directly");
                                 }
 
-                                agent->ConfirmSeedAndSoilSelection();
+                                // Press the window's own "Confirm" button (never "Cancel"); the agent call is only a fallback.
+                                if (!AddonClick.Button(PlantingMenu, ConfirmButton))
+                                    agent->ConfirmSeedAndSoilSelection();
                                 break;
                             }
                             default:
