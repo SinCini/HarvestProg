@@ -196,8 +196,11 @@ public class MainWindow : Window, IDisposable
         // Shorthand inventory counts after the name: FM = Fish Meal, G3T = Grade 3 Thanalan Topsoil.
         if (isCurrent)
             UpdateInventoryCounts(character);
+        // Right-aligned: pushed over to the right edge of the window (unless the name already reaches past it).
+        var counts = $"FM {Count(character.FishmealCount)}  G3T {Count(character.G3TopsoilCount)}";
         ImGui.SameLine();
-        ImGui.TextDisabled($"FM {Count(character.FishmealCount)}  G3T {Count(character.G3TopsoilCount)}");
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0f, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(counts).X));
+        ImGui.TextDisabled(counts);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("FM = Fish Meal, G3T = Grade 3 Thanalan Topsoil (main inventory)\n"
                            + (isCurrent ? "Live count"

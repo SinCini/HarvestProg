@@ -47,7 +47,7 @@ Character
 - [x] Highlight current character name *(the logged-in character's name is drawn in light blue)*
 - [x] Change background panel of the character name to most urgent last-watered state color but with 50% opacity *(worst of any of their crops: red withered > yellow wilting > green healthy; no panel until a crop has watering data; hover the name to see it)*
 - [x] Shorthand inventory count of fish meal (FM) *(shown after the name; live for the logged-in character, otherwise the count saved the last time they were logged in; "?" until then; item 7767, "Fish Meal")*
-- [x] Shorthand inventory count of Grade 3 Thanalan topsoil (G3T) *(same as FM; hover the counts for details)*
+- [x] Shorthand inventory count of Grade 3 Thanalan topsoil (G3T) *(same as FM; hover the counts for details. Both are right-aligned on the character's row)*
 - [x] Toggle: include in rotation
 - [x] Button: log in to this character
 - [x] Button: per-character configuration
