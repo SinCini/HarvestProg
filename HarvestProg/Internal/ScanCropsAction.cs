@@ -54,7 +54,7 @@ internal static unsafe class ScanCropsAction
     // when it's no farther from the plot's map marker than the patch itself, give or take this much.
     private const float InnerSideMargin = 0.5f;
 
-    // Walking into the estate ends once inside it and half way (in a straight line) from where the walk began to
+    // With the emergency setting (WalkIntoYardFirst), walking into the estate ends once inside it and half way (in a straight line) from where the walk began to
     // the yard point (the plot's map marker, in front of the house), not as soon as the estate's boundary is
     // crossed. Never further than this close (flat yalms) to the yard point, though.
     private const float YardReach = 3f;
@@ -96,7 +96,7 @@ internal static unsafe class ScanCropsAction
 
         foreach (var patch in house.Patches.Where(p => p.AutoDetected && !p.IsFullyRegistered()))
         {
-            EnqueueWalk(runner, house, patch);
+            EnqueueWalk(runner, config, house, patch);
             EnqueueBeds(runner, config, patch);
         }
 
@@ -247,7 +247,7 @@ internal static unsafe class ScanCropsAction
     //                at all): the navmesh is probably stale, so have vNavmesh rebuild it, wait for that, and start
     //                planning afresh. At most once per Scan crops click.
     // The chosen route is kept for re-tries, so the character can't flip between sides of the fence.
-    internal static void EnqueueWalk(ActionRunner runner, HouseEntry house, GardenPatch patch)
+    internal static void EnqueueWalk(ActionRunner runner, Configuration config, HouseEntry house, GardenPatch patch)
     {
         var plotIndex = house.Plot - 1;
 
@@ -368,23 +368,29 @@ internal static unsafe class ScanCropsAction
             if (!NavmeshIpc.IsReady())
                 return false;
 
-            // Not well inside the estate yet (on the street, another plot, or just inside its edge / gate): first walk
-            // into its yard, right up to the plot's map marker in front of the house, and only plan the way to the
-            // patch from there. Planning from the street or the edge could pick a spot by the patch on the outside
-            // of the estate's fence; just crossing the boundary turned out not to be far enough in.
+            // Not inside the estate yet (on the street, another plot): first walk into it, towards the plot's map
+            // marker in front of the house, and only plan the way to the patch once inside. Planning from the street
+            // could pick a spot by the patch on the outside of the estate's fence.
+            // Emergency setting (WalkIntoYardFirst): also when just inside its edge / gate, and walk on until half
+            // way to the marker, not only across the boundary. Off by default: walking forward through the gate
+            // after the teleport gets the character far enough in.
             if (!enterChecked)
             {
                 enterChecked = true;
+                var deep = config.WalkIntoYardFirst;
                 if (Garden.MarkerOf(plotIndex) is { } marker
                  && (NavmeshIpc.NearestPoint(marker, SpotSnapRange, 3f) ?? marker) is var yard
-                 && (Garden.CurrentPlot() != plotIndex || Garden.FlatDistance(player.Position, yard) > YardReach))
+                 && (Garden.CurrentPlot() != plotIndex || (deep && Garden.FlatDistance(player.Position, yard) > YardReach)))
                 {
                     enterTarget  = yard;
-                    enterReach   = MathF.Max(YardReach, Garden.FlatDistance(player.Position, yard) * (1f - YardShare));
+                    enterReach   = deep ? MathF.Max(YardReach, Garden.FlatDistance(player.Position, yard) * (1f - YardShare))
+                                        : float.MaxValue; // inside the estate is enough
                     enterStarted = now;
                     NavmeshIpc.MoveCloseTo(enterTarget, 1f);
                     state = WalkState.EnterEstate;
-                    Plugin.Log.Information($"Walking to {patch.Name}: walking into the estate's yard first (towards {enterTarget}).");
+                    Plugin.Log.Information(deep
+                        ? $"Walking to {patch.Name}: walking into the estate's yard first (towards {enterTarget})."
+                        : $"Walking to {patch.Name}: walking into the estate first (towards {enterTarget}).");
                     return false;
                 }
             }
@@ -395,11 +401,11 @@ internal static unsafe class ScanCropsAction
                 {
                     var inside = Garden.CurrentPlot() == plotIndex;
 
-                    // In the yard: inside the estate and half way to the marker. Not just across the boundary.
+                    // Far enough in: inside the estate (and, with the emergency setting, half way to the marker).
                     if (inside && Garden.FlatDistance(player.Position, enterTarget) <= enterReach)
                     {
                         NavmeshIpc.Stop();
-                        Plugin.Log.Information($"Walking to {patch.Name}: in the estate's yard; planning the way to the patch.");
+                        Plugin.Log.Information($"Walking to {patch.Name}: inside the estate; planning the way to the patch.");
                         started = now; // the walk to the patch gets its own time
                         state   = WalkState.Plan;
                         return false;

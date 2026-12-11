@@ -36,6 +36,14 @@ public class Configuration : IPluginConfiguration
     /// </summary>
     public float StepForwardAfterTeleport { get; set; } = 1f;
 
+    /// <summary>
+    /// Emergency: before pathing to a garden patch, walk half way into the yard (towards the plot's map marker in
+    /// front of the house) with vNavmesh, not just across the estate's boundary. Off by default, now that the
+    /// character walks forward through the gate after teleporting. Turn on only if the character keeps ending up
+    /// outside the estate's fence.
+    /// </summary>
+    public bool WalkIntoYardFirst { get; set; } = false;
+
     /// <summary>All tracked characters, with their houses, garden patches and crops.</summary>
     public List<CharacterEntry> Characters { get; set; } = new();
 

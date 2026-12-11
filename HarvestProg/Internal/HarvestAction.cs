@@ -212,7 +212,7 @@ internal static unsafe class HarvestAction
                 ScanCropsAction.BeginWalking(runner, config);
                 foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered() && !PatchDoneRecently(p)))
                 {
-                    ScanCropsAction.EnqueueWalk(runner, house, patch);
+                    ScanCropsAction.EnqueueWalk(runner, config, house, patch);
                     EnqueueTend(runner, config, house, patch, result, summary);
                 }
             });

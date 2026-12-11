@@ -82,6 +82,17 @@ public class ConfigWindow : Window, IDisposable
                            + "It first walks straight forward this long, ignoring vNavmesh's navmesh, so it gets through the\n"
                            + "gate even where the navmesh wrongly blocks it. Then vNavmesh takes over. 0 = off.");
 
+        var yardFirst = configuration.WalkIntoYardFirst;
+        if (ImGui.Checkbox("Emergency: Only if character keeps walking outside house boundaries", ref yardFirst))
+        {
+            configuration.WalkIntoYardFirst = yardFirst;
+            configuration.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Off (default): a character outside the estate only walks until it's inside, then paths to the patch.\n"
+                           + "On: it also walks half way into the yard (towards the front of the house) with vNavmesh first.\n"
+                           + "Used by Start Harvest and Scan crops.");
+
         // Which build is loaded: compare "Latest change" with the newest commit (git log -1) after rebuilding.
         ImGui.Separator();
         ImGui.TextDisabled("Build");
