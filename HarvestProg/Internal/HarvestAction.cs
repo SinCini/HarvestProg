@@ -203,10 +203,12 @@ internal static unsafe class HarvestAction
         DateTime? idleSince = null;
         DateTime? arrivedSince = null;     // teleport: standing in the house's ward, in the world, since
 
-        bool Arrived()
+        bool Arrived(bool byTeleport = false)
         {
             runner.InsertAfterCurrent(() =>
             {
+                if (byTeleport && config.StepForwardAfterTeleport > 0f)
+                    EnqueueStepForward(runner, TimeSpan.FromSeconds(config.StepForwardAfterTeleport));
                 ScanCropsAction.BeginWalking(runner, config);
                 foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered() && !PatchDoneRecently(p)))
                 {
@@ -293,7 +295,7 @@ internal static unsafe class HarvestAction
                 {
                     arrivedSince ??= now;
                     if (now - arrivedSince >= TeleportSettle)
-                        return Arrived();
+                        return Arrived(byTeleport: true);
                     return false;
                 }
                 arrivedSince = null;
@@ -341,6 +343,41 @@ internal static unsafe class HarvestAction
     }
 
     private enum Travel { None, Teleport, Lifestream }
+
+    /// <summary>
+    /// Right after a teleport to the estate the character stands at its entrance, facing the house. This walks it
+    /// straight forward for 'duration', through the gate, before vNavmesh plans anything. vNavmesh's mesh can
+    /// wrongly block the gate (e.g. a collision pillar that isn't there in the game), but a straight line given
+    /// to "Path.MoveTo" is just walked, without looking at the mesh: the same as holding the forward key.
+    /// The game's rotation 0 faces +Z, so forward is (sin r, 0, cos r).
+    /// </summary>
+    private static void EnqueueStepForward(ActionRunner runner, TimeSpan duration)
+    {
+        var started = DateTime.MinValue;
+        runner.Enqueue("Walking through the estate's gate", () =>
+        {
+            var player = Plugin.ObjectTable.LocalPlayer;
+            if (player == null || LogInAction.IsTeleporting())
+                return false;
+
+            var now = DateTime.UtcNow;
+            if (started == DateTime.MinValue)
+            {
+                started = now;
+                var forward = new System.Numerics.Vector3(MathF.Sin(player.Rotation), 0f, MathF.Cos(player.Rotation));
+                var ahead   = player.Position + forward * 50f; // far enough that it's never reached in time
+                Plugin.Log.Information($"Walking forward from {player.Position} for {duration.TotalSeconds:F1}s (facing {player.Rotation:F2}).");
+                NavmeshIpc.MoveTo(new List<System.Numerics.Vector3> { ahead });
+                return false;
+            }
+
+            if (now - started < duration)
+                return false;
+
+            NavmeshIpc.Stop();
+            return true;
+        });
+    }
 
     /// <summary>The house's world, or the home world if it isn't known yet (estates are on the home world).</summary>
     private static uint HouseWorld(HouseEntry house)

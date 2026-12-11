@@ -71,6 +71,17 @@ public class ConfigWindow : Window, IDisposable
                            + "Each teleport costs gil as usual.\n"
                            + "Off: a character already in the house's ward walks from where it stands.");
 
+        var stepForward = configuration.StepForwardAfterTeleport;
+        if (ImGui.SliderFloat("Walk forward after teleporting (seconds)", ref stepForward, 0f, 5f, "%.1f"))
+        {
+            configuration.StepForwardAfterTeleport = Math.Clamp(stepForward, 0f, 5f);
+            configuration.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("After teleporting to a house the character stands at the estate's entrance, facing the house.\n"
+                           + "It first walks straight forward this long, ignoring vNavmesh's navmesh, so it gets through the\n"
+                           + "gate even where the navmesh wrongly blocks it. Then vNavmesh takes over. 0 = off.");
+
         // Which build is loaded: compare "Latest change" with the newest commit (git log -1) after rebuilding.
         ImGui.Separator();
         ImGui.TextDisabled("Build");

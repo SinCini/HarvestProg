@@ -29,6 +29,13 @@ public class Configuration : IPluginConfiguration
     /// </summary>
     public bool TeleportToHouseFirst { get; set; } = true;
 
+    /// <summary>
+    /// After teleporting to a house, the character stands at the estate's entrance facing the house. Start Harvest
+    /// walks it straight forward for this many seconds, without vNavmesh's navmesh, so it gets through the gate
+    /// even where the navmesh wrongly blocks it. 0 = off.
+    /// </summary>
+    public float StepForwardAfterTeleport { get; set; } = 1f;
+
     /// <summary>All tracked characters, with their houses, garden patches and crops.</summary>
     public List<CharacterEntry> Characters { get; set; } = new();
 
