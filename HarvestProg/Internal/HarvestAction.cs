@@ -807,25 +807,22 @@ internal static unsafe class HarvestAction
             {
                 case Phase.WaitWindow:
                 {
-                    // The agent still lists the items of its last use for a moment; give the game time to fill it in.
+                    // "Fertilize Crop" puts the inventory into "pick an item" mode (no window of its own opens).
+                    // Clicking an item there hands it to the planting agent's inventory callback, so Fish Meal's
+                    // slot is handed over the same way. Give the game a moment to enter that mode first.
                     if (now - phaseSince < AgentSettle)
                         return false;
 
-                    var offered = FindSelectable(agent, fishmeal);
-                    if (offered == null)
+                    var slot = FindInMainInventory(fishmeal);
+                    if (slot == null)
                     {
-                        if (now - phaseSince > WindowTimeout)
-                        {
-                            LogAgent(agent, "fertilizing (no Fish Meal offered)");
-                            FailFertilizing(agent, "the game didn't offer Fish Meal to pick");
-                        }
+                        FailFertilizing(agent, "no Fish Meal in the inventory");
                         return false;
                     }
 
-                    LogAgent(agent, "fertilizing");
-                    agent->SelectedItems[0]  = offered.Value;
-                    agent->SelectedItems2[0] = offered.Value;
-                    agent->ConfirmSeedAndSoilSelection();
+                    Plugin.Log.Information($"{Bed()}: fertilizing with Fish Meal from {slot.Value.Type} #{slot.Value.Slot} "
+                                         + $"(plant agent state {agent->State}).");
+                    agent->InventoryContextEvent.HandleCallback(slot.Value.Slot, slot.Value.Type, 0, 0);
                     SetPhase(Phase.WaitDone);
                     return false;
                 }
@@ -895,6 +892,26 @@ internal static unsafe class HarvestAction
             var item = agent->SelectableItems[i];
             if (ItemIdAt(item.InventoryType, item.InventorySlot) == itemId)
                 return new AgentHousingPlant.SelectedItem { InventoryType = item.InventoryType, InventorySlot = item.InventorySlot, ItemId = itemId };
+        }
+
+        return null;
+    }
+
+    /// <summary>The first main-inventory slot holding itemId (NQ or HQ), or null.</summary>
+    private static (InventoryType Type, uint Slot)? FindInMainInventory(uint itemId)
+    {
+        foreach (var type in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
+        {
+            var container = InventoryManager.Instance()->GetInventoryContainer(type);
+            if (container == null)
+                continue;
+
+            for (var i = 0; i < container->Size; ++i)
+            {
+                var item = container->GetInventorySlot(i);
+                if (item != null && item->ItemId == itemId && item->Quantity > 0)
+                    return (type, (uint)i);
+            }
         }
 
         return null;
