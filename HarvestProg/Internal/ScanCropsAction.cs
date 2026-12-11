@@ -54,9 +54,11 @@ internal static unsafe class ScanCropsAction
     // when it's no farther from the plot's map marker than the patch itself, give or take this much.
     private const float InnerSideMargin = 0.5f;
 
-    // Walking into the estate ends this close (flat yalms) to the yard point (the plot's map marker, in front of
-    // the house), not as soon as the estate's boundary is crossed.
+    // Walking into the estate ends once inside it and half way (in a straight line) from where the walk began to
+    // the yard point (the plot's map marker, in front of the house), not as soon as the estate's boundary is
+    // crossed. Never further than this close (flat yalms) to the yard point, though.
     private const float YardReach = 3f;
+    private const float YardShare = 0.5f; // share of the way to the yard point that is walked
     private static readonly TimeSpan BedsLoadTimeout  = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MenuTimeout      = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ChatWait         = TimeSpan.FromMilliseconds(600);
@@ -277,6 +279,7 @@ internal static unsafe class ScanCropsAction
         var enterChecked = false;
         var enterStarted = DateTime.MinValue;
         var enterTarget  = Vector3.Zero;
+        var enterReach   = YardReach; // done this close to enterTarget (half the starting distance)
         var enterTries   = 0;
 
         // Has vNavmesh rebuild the navmesh and forgets everything learnt from the old one.
@@ -315,6 +318,10 @@ internal static unsafe class ScanCropsAction
         {
             var player = Plugin.ObjectTable.LocalPlayer;
             if (player == null)
+                return false;
+
+            // Nothing while a teleport is still casting or loading; the clock only starts once it's over.
+            if (LogInAction.IsTeleporting())
                 return false;
 
             var now = DateTime.UtcNow;
@@ -373,6 +380,7 @@ internal static unsafe class ScanCropsAction
                  && (Garden.CurrentPlot() != plotIndex || Garden.FlatDistance(player.Position, yard) > YardReach))
                 {
                     enterTarget  = yard;
+                    enterReach   = MathF.Max(YardReach, Garden.FlatDistance(player.Position, yard) * (1f - YardShare));
                     enterStarted = now;
                     NavmeshIpc.MoveCloseTo(enterTarget, 1f);
                     state = WalkState.EnterEstate;
@@ -387,8 +395,8 @@ internal static unsafe class ScanCropsAction
                 {
                     var inside = Garden.CurrentPlot() == plotIndex;
 
-                    // In the yard: inside the estate and close to the marker. Not just across the boundary.
-                    if (inside && Garden.FlatDistance(player.Position, enterTarget) <= YardReach)
+                    // In the yard: inside the estate and half way to the marker. Not just across the boundary.
+                    if (inside && Garden.FlatDistance(player.Position, enterTarget) <= enterReach)
                     {
                         NavmeshIpc.Stop();
                         Plugin.Log.Information($"Walking to {patch.Name}: in the estate's yard; planning the way to the patch.");
