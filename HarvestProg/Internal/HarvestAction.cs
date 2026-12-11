@@ -23,8 +23,8 @@ namespace HarvestProg.Internal;
 ///   Then show the Harvest Summary window and print a recap in chat.
 ///
 /// Planting and fertilizing pick their items through the game's planting agent (AgentHousingPlant): the
-/// plugin fills in the agent's "selected items" from the items it offers, then confirms. Planting is only
-/// answered "yes" when the game's question names exactly the soil and seed meant; fertilizing only counts once
+/// plugin fills in the agent's "selected items" from the items it offers, then confirms. Planting answers
+/// "yes" to the game's "Prepare the bed with ...?"; fertilizing only counts once
 /// the game prints "You fertilize the crop.". Anything that doesn't go through is listed in the summary.
 /// Harvest Locked plots are never harvested, cleared or planted; they're only fertilized and watered while
 /// not fully grown.
@@ -713,8 +713,8 @@ internal static unsafe class HarvestAction
         // planting agent's inventory callback. So, one step at a time (each logged to /xllog with the agent state):
         //   1. hand the soil over, 2. hand the seed over (the same callback that works for fertilizing);
         //   3. if the agent didn't take them that way, fill in its selected items directly;
-        //   4. confirm, and answer the game's "Prepare the bed with <soil> and <seed>?" - but only yes if it
-        //      names exactly those two items.
+        //   4. confirm, and answer "yes" to the game's "Prepare the bed with <soil> and <seed>?" (what it names
+        //      is logged).
         bool Planting(DateTime now)
         {
             var plot  = Plot();
@@ -807,18 +807,15 @@ internal static unsafe class HarvestAction
                         return false;
                     }
 
+                    // "Prepare the bed with <soil> and <seeds>?": always Yes. Whether it named the soil and seed
+                    // meant is only logged (the text can carry formatting that a plain comparison misses).
                     var text  = ConfirmationText();
-                    var match = text.Contains(Items.Name(visit.Soil), StringComparison.OrdinalIgnoreCase)
-                             && text.Contains(Items.Name(visit.Seed), StringComparison.OrdinalIgnoreCase);
-                    Plugin.Log.Information($"{Bed()}: planting confirmation \"{text}\" -> {(match ? "yes" : "no")}.");
+                    var named = Normalized(text).Contains(Normalized(Items.Name(visit.Soil)))
+                             && Normalized(text).Contains(Normalized(Items.Name(visit.Seed)));
+                    Plugin.Log.Information($"{Bed()}: planting confirmation \"{text}\" -> yes"
+                                         + (named ? "." : $" (expected {Items.Name(visit.Soil)} and {Items.Name(visit.Seed)})."));
 
-                    Plugin.GameGui.GetAddonByName<AtkUnitBase>(Confirmation)->FireCallbackInt(match ? 0 : 1);
-                    if (!match)
-                    {
-                        FailPlanting($"the game asked about other items (\"{text}\"), so it answered no");
-                        return false;
-                    }
-
+                    Plugin.GameGui.GetAddonByName<AtkUnitBase>(Confirmation)->FireCallbackInt(0);
                     SetPhase(Phase.WaitDone);
                     return false;
                 }
@@ -1012,6 +1009,10 @@ internal static unsafe class HarvestAction
     }
 
     /// <summary>The question of the yes / no confirmation that's open.</summary>
+    /// <summary>Lower-case letters and digits only, for comparing game text loosely.</summary>
+    private static string Normalized(string text)
+        => new(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
     private static string ConfirmationText()
     {
         foreach (var value in Plugin.GameGui.GetAddonByName(Confirmation).AtkValues)

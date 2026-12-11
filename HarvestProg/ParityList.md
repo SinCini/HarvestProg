@@ -192,7 +192,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 
 > [!NOTE]
 > **Planting and fertilizing are new and untested in game.** Items are picked through the game's planting
-> agent. Planting only answers **Yes** when the game's question names exactly the soil and seed meant;
+> agent. Planting answers **Yes** to the game's "Prepare the bed with ...?";
 > fertilizing only counts once the game says "You fertilize the crop.". Anything that doesn't go through is
 > listed in the Harvest Summary window, and `/xllog` shows what the agent offered.
 
@@ -224,7 +224,7 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
      - [x] Harvest
      - [x] Replant with current seed / soil, then fertilize and water
        - [x] Use **Next Seed** / **Next Soil** if set, otherwise the current ones; they become the new **Current Seed** / **Current Soil** *(added; also ticks off the two open items under 3.2 Garden Patch Window)*
-       - [x] Plant via the **Gardening** window (pick soil, then seed) *(added; "Plant Seeds" in the crop menu opens it. Each slot is filled the way picking an item from the inventory does, like fertilizing; then the game's "Prepare the bed with ...?" is answered yes only if it names that soil and seed)*
+       - [x] Plant via the **Gardening** window (pick soil, then seed) *(added; "Plant Seeds" in the crop menu opens it. Each slot is filled the way picking an item from the inventory does, like fertilizing; then the game's "Prepare the bed with ...?" is answered yes)*
    - If **empty** *(added)*:
      - [x] Plant **Next Seed** / **Next Soil**, then fertilize and water
    - If **withered** *(added)*:
