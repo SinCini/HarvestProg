@@ -1,0 +1,63 @@
+# Publishes a release when a version tag is pushed, e.g.:
+#   git tag v0.1.0.0
+#   git push origin v0.1.0.0
+# It builds the plugin with that version, attaches latest.zip to a GitHub Release, and updates repo.json
+# (version and time) on master, so everyone who added the repository gets the update in /xlplugins.
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+
+  release:
+    runs-on: windows-2022
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+
+    - name: Install .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Download Dalamud
+      run: |
+        Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+        Expand-Archive -Force dalamud.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+    - name: Build with dotnet
+      run: |
+        $version = "${{ github.ref_name }}".TrimStart('v')
+        dotnet build --configuration Release -p:Version=$version
+
+    - name: Create the GitHub Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create "${{ github.ref_name }}" ".\HarvestProg\bin\Release\HarvestProg\latest.zip" `
+          --title "Harvest Prog ${{ github.ref_name }}" --generate-notes
+
+    - name: Update repo.json on master
+      run: |
+        $version = "${{ github.ref_name }}".TrimStart('v')
+        git fetch origin master
+        git checkout master
+        $repo = Get-Content repo.json -Raw | ConvertFrom-Json
+        foreach ($plugin in @($repo)) {
+          $plugin.AssemblyVersion = $version
+          $plugin.LastUpdate      = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        }
+        ConvertTo-Json @($repo) -Depth 5 | Set-Content repo.json -Encoding utf8
+        git config user.name  "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add repo.json
+        git commit -m "repo.json: $version"
+        git push origin master
