@@ -4,6 +4,7 @@ using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -54,6 +55,8 @@ internal static unsafe class HarvestAction
 
     private static readonly TimeSpan TravelStartTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan TravelTimeout      = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan TeleportStartTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan TeleportTimeout      = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ArrivalGrace       = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan BedsLoadTimeout    = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MenuTimeout        = TimeSpan.FromSeconds(4);
@@ -137,12 +140,18 @@ internal static unsafe class HarvestAction
         && ward + 1 == house.Ward
         && (house.WorldId == 0 || Plugin.PlayerState.CurrentWorld.RowId == house.WorldId);
 
-    /// <summary>Travels to the house, then queues the walk to and tending of each registered patch.</summary>
+    /// <summary>
+    /// Travels to the house, then queues the walk to and tending of each registered patch.
+    /// Teleports straight to the estate (the game's own Teleport list has an entry for each estate the character
+    /// owns, belongs to or shares). Lifestream's address travel is the fallback: when on another world (it changes
+    /// world first), when the Teleport list has no entry for the house, or when the teleport doesn't happen.
+    /// </summary>
     private static void EnqueueHouse(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, HarvestSummary summary)
     {
         var result    = summary.For(character.DisplayName(), house.DisplayName());
+        var mode      = Travel.None;
         var started   = DateTime.MinValue;
-        var seenBusy  = false;
+        var seenBusy  = false; // Lifestream said it's busy / the teleport cast or zoning started
         DateTime? idleSince = null;
 
         bool Arrived()
@@ -159,22 +168,60 @@ internal static unsafe class HarvestAction
             return true;
         }
 
+        void StartLifestream(DateTime now)
+        {
+            var district = HousingDistricts.All.FirstOrDefault(d => d.Name == house.District);
+            var world    = HouseWorld(house);
+            Plugin.Log.Information($"Travelling to {house.DisplayName()} with Lifestream (world {world}).");
+            LifestreamIpc.GoToHousingAddress(world, district, house.Ward, house.Plot);
+            mode      = Travel.Lifestream;
+            started   = now;
+            seenBusy  = false;
+            idleSince = null;
+        }
+
         runner.Enqueue($"Travelling to {house.DisplayName()}", () =>
         {
             var now = DateTime.UtcNow;
-            if (started == DateTime.MinValue)
+            if (mode == Travel.None)
             {
-                started = now;
                 if (IsAtHouse(house))
                     return Arrived();
 
-                var district = HousingDistricts.All.FirstOrDefault(d => d.Name == house.District);
-                var world    = house.WorldId != 0 ? house.WorldId : Plugin.PlayerState.HomeWorld.RowId;
                 if (house.WorldId == 0)
                     Plugin.Log.Warning($"{house.DisplayName()}: world unknown, assuming the home world.");
 
-                Plugin.Log.Information($"Travelling to {house.DisplayName()} (world {world}).");
-                LifestreamIpc.GoToHousingAddress(world, district, house.Ward, house.Plot);
+                // Estates can only be teleported to on their own world; Lifestream changes world first.
+                if (Plugin.PlayerState.CurrentWorld.RowId == HouseWorld(house) && TryTeleportToEstate(house))
+                {
+                    mode    = Travel.Teleport;
+                    started = now;
+                    return false;
+                }
+
+                StartLifestream(now);
+                return false;
+            }
+
+            var zoning = Plugin.Condition[ConditionFlag.BetweenAreas] || Plugin.Condition[ConditionFlag.BetweenAreas51];
+
+            if (mode == Travel.Teleport)
+            {
+                if (Plugin.Condition[ConditionFlag.Casting] || zoning)
+                {
+                    seenBusy = true;
+                    return false;
+                }
+
+                if (IsAtHouse(house))
+                    return Arrived();
+
+                // The teleport never started (interrupted, can't teleport right now...) or didn't end up there.
+                if ((!seenBusy && now - started > TeleportStartTimeout) || now - started > TeleportTimeout)
+                {
+                    Plugin.Log.Warning($"Teleport to {house.DisplayName()} didn't get there; using Lifestream instead.");
+                    StartLifestream(now);
+                }
                 return false;
             }
 
@@ -189,7 +236,7 @@ internal static unsafe class HarvestAction
             if (!seenBusy && now - started < TravelStartTimeout)
                 return false;
 
-            if (Plugin.Condition[ConditionFlag.BetweenAreas] || Plugin.Condition[ConditionFlag.BetweenAreas51])
+            if (zoning)
                 return false;
 
             if (IsAtHouse(house))
@@ -199,10 +246,45 @@ internal static unsafe class HarvestAction
             if (now - idleSince < ArrivalGrace && now - started < TravelTimeout)
                 return false;
 
-            result.Skipped.Add("Couldn't travel there with Lifestream; the whole house was skipped.");
+            result.Skipped.Add("Couldn't get there (teleport and Lifestream both failed); the whole house was skipped.");
             Plugin.Log.Warning($"Travel to {house.DisplayName()} failed; skipping it.");
             return true;
         });
+    }
+
+    private enum Travel { None, Teleport, Lifestream }
+
+    /// <summary>The house's world, or the home world if it isn't known yet (estates are on the home world).</summary>
+    private static uint HouseWorld(HouseEntry house)
+        => house.WorldId != 0 ? house.WorldId : Plugin.PlayerState.HomeWorld.RowId;
+
+    /// <summary>
+    /// Starts a teleport to the house's estate from the game's Teleport list (what clicking it in the Teleport
+    /// window does; costs gil the same way). False if the list has no entry for it or the game refused.
+    /// </summary>
+    private static bool TryTeleportToEstate(HouseEntry house)
+    {
+        var telepo = Telepo.Instance();
+        if (telepo == null)
+            return false;
+
+        telepo->UpdateAetheryteList();
+        foreach (var info in telepo->TeleportList)
+        {
+            var id = info.HouseId;
+            if (id.Id == 0 || id.Id == ulong.MaxValue || id.IsApartment
+             || !HousingDistricts.TryGet(id.TerritoryTypeId, out var district)
+             || district.Name != house.District || id.WardIndex + 1 != house.Ward || id.PlotIndex + 1 != house.Plot)
+                continue;
+
+            var ok = telepo->Teleport(info.AetheryteId, info.SubIndex);
+            Plugin.Log.Information($"Teleporting to {house.DisplayName()} ({info.EstateType}, aetheryte {info.AetheryteId}/{info.SubIndex}, "
+                                 + $"{info.GilCost} gil): {(ok ? "started" : "refused")}.");
+            return ok;
+        }
+
+        Plugin.Log.Information($"{house.DisplayName()} isn't in the Teleport list.");
+        return false;
     }
 
     private enum BedState { Start, Interact, WaitMenu, ApproachCloser, AfterChoice, Planting, Fertilizing, Close }

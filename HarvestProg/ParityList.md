@@ -205,7 +205,8 @@ Items marked *(added)* are steps Claude extrapolated as needed to make the run w
 - [x] Check there's free inventory space for the harvest *(a full inventory makes harvesting fail; checked before each harvest, a full inventory skips that bed and lists it)*
 
 1. [x] Teleports to the first house on the housing list of current character
-   - [x] Use Lifestream to get there, including travelling to the house's world first *(added; Lifestream's address travel. Each house's world is read from the game's estate list once the character is logged in)*
+   - [x] Teleport directly to the estate *(added; picks the house's entry in the game's own Teleport list, like clicking it in the Teleport window; costs gil the same way)*
+   - [x] Fall back to Lifestream when the character is on another world, the house isn't in the Teleport list, or the teleport doesn't happen *(added; Lifestream's address travel changes world first. Each house's world is read from the game's estate list once the character is logged in)*
    - [x] Wait until the character is standing in the house's ward *(added; a house Lifestream can't reach is skipped and listed)*
 2. [x] Paths towards registered garden patches using vNavmesh
    - [x] Same walking as **Scan Crops** (stays on the plot, avoids the placard, dead-end detection, last-resort navmesh rebuild) *(added)*
