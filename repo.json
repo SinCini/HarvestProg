@@ -3,7 +3,7 @@
     "Author": "SinCini",
     "Name": "Harvest Prog",
     "InternalName": "HarvestProg",
-    "AssemblyVersion": "0.1.1.2",
+    "AssemblyVersion": "0.1.1.3",
     "Punchline": "Tracks your garden patches across characters and harvests, replants, fertilizes and waters them for you.",
     "Description": "Keeps track of every garden patch on your characters' estates: what's planted, when it was last watered, and when it's ready.\n\nStart Harvest runs through the characters you pick: it travels to each estate, walks to each registered garden patch, harvests what's ripe, replants with your chosen seed and soil, fertilizes with Fish Meal and waters, then shows a summary.\n\nRequires Lifestream (travel and logging in to other characters) and vnavmesh (walking).\n\nCommands: /harvestprog opens the main window.",
     "ApplicableVersion": "any",
@@ -20,6 +20,6 @@
     "DownloadLinkInstall": "https://github.com/SinCini/HarvestProg/releases/latest/download/latest.zip",
     "DownloadLinkUpdate": "https://github.com/SinCini/HarvestProg/releases/latest/download/latest.zip",
     "DownloadLinkTesting": "https://github.com/SinCini/HarvestProg/releases/latest/download/latest.zip",
-    "LastUpdate": 1796961791
+    "LastUpdate": 1796965957
   }
 ]
