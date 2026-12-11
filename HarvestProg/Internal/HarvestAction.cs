@@ -67,6 +67,9 @@ internal static unsafe class HarvestAction
     private static readonly TimeSpan WindowTimeout      = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan DoneTimeout        = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AgentSettle        = TimeSpan.FromMilliseconds(700);
+    private static readonly TimeSpan PlantSettle        = TimeSpan.FromSeconds(1);    // planting window up before picking
+    private static readonly TimeSpan ConfirmWait        = TimeSpan.FromSeconds(3);    // for the "Prepare the bed...?" question
+    private static readonly TimeSpan PlantStepWait      = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan HarvestResultTime  = TimeSpan.FromSeconds(1.5);
 
     public static void Enqueue(Plugin plugin, HarvestSummary summary)
@@ -325,6 +328,9 @@ internal static unsafe class HarvestAction
         var lastClick  = DateTime.MinValue;
         DateTime? quietSince = null;
         DateTime? menuSince  = null; // when the crop menu was first seen this try
+        DateTime? plantWindowSince = null;           // when the planting window was first seen
+        (InventoryType Type, uint Slot)? soilSlot = null, seedSlot = null;
+        var plantStep = 0;
         var approach   = new Approach();
 
         void SetState(BedState next)
@@ -338,6 +344,7 @@ internal static unsafe class HarvestAction
         {
             phase      = next;
             phaseSince = DateTime.UtcNow;
+            plantWindowSince = null;
         }
 
         string Bed() => $"{patch.Name} bed {current.Plot + 1}";
@@ -699,8 +706,12 @@ internal static unsafe class HarvestAction
             return false;
         }
 
-        // "Plant Seeds": pick the soil and seed in the planting agent, confirm, and answer the game's
+        // "Plant Seeds": put the soil and seed into the planting window, confirm, and answer the game's
         // "Prepare the bed with <soil> and <seed>?" - but only yes if it names exactly those two items.
+        // Two ways of putting the items in are tried, logged to /xllog each time:
+        //   1. fill in the planting agent's selected items (from the items it offers, or straight from the inventory);
+        //   2. if the game doesn't ask to confirm, hand the soil, then the seed, over the way clicking them in the
+        //      inventory does (the same callback that works for fertilizing), then confirm again.
         bool Planting(DateTime now)
         {
             var plot  = Plot();
@@ -711,10 +722,16 @@ internal static unsafe class HarvestAction
                 {
                     if (!ScanCropsAction.IsVisible(PlantingMenu))
                     {
+                        plantWindowSince = null;
                         if (now - phaseSince > WindowTimeout)
                             FailPlanting("the planting window didn't open");
                         return false;
                     }
+
+                    // The window is up; give the game a moment to fill in what it offers.
+                    plantWindowSince ??= now;
+                    if (now - plantWindowSince < PlantSettle)
+                        return false;
 
                     visit.PlantTried = true;
                     if (visit.Soil == 0 || visit.Seed == 0)
@@ -723,20 +740,32 @@ internal static unsafe class HarvestAction
                         return false;
                     }
 
-                    var soil = FindSelectable(agent, visit.Soil);
-                    var seed = FindSelectable(agent, visit.Seed);
-                    LogAgent(agent, "planting");
-                    if (soil == null || seed == null)
+                    soilSlot = FindInMainInventory(visit.Soil);
+                    seedSlot = FindInMainInventory(visit.Seed);
+                    if (soilSlot == null || seedSlot == null)
                     {
-                        FailPlanting($"{Items.Name(soil == null ? visit.Soil : visit.Seed)} isn't in the inventory");
+                        FailPlanting($"{Items.Name(soilSlot == null ? visit.Soil : visit.Seed)} isn't in the inventory");
                         return false;
                     }
 
-                    agent->SelectedItems[0]  = soil.Value;
-                    agent->SelectedItems[1]  = seed.Value;
-                    agent->SelectedItems2[0] = soil.Value;
-                    agent->SelectedItems2[1] = seed.Value;
+                    // Prefer the agent's own offered entries; wait a little longer for them, then use the inventory slots.
+                    var soil = FindSelectable(agent, visit.Soil);
+                    var seed = FindSelectable(agent, visit.Seed);
+                    if ((soil == null || seed == null) && now - plantWindowSince < PlantSettle * 3)
+                        return false;
+
+                    LogAgent(agent, "planting (before)");
+                    var soilItem = soil ?? AsSelected(soilSlot.Value, visit.Soil);
+                    var seedItem = seed ?? AsSelected(seedSlot.Value, visit.Seed);
+                    agent->SelectedItems[0]  = soilItem;
+                    agent->SelectedItems[1]  = seedItem;
+                    agent->SelectedItems2[0] = soilItem;
+                    agent->SelectedItems2[1] = seedItem;
+                    Plugin.Log.Information($"{Bed()}: planting: selected {Items.Name(visit.Soil)} ({soilItem.InventoryType} #{soilItem.InventorySlot}) "
+                                         + $"and {Items.Name(visit.Seed)} ({seedItem.InventoryType} #{seedItem.InventorySlot}) "
+                                         + $"{(soil != null && seed != null ? "from the offered items" : "from the inventory")}; confirming.");
                     agent->ConfirmSeedAndSoilSelection();
+                    plantStep = 0;
                     SetPhase(Phase.WaitConfirm);
                     return false;
                 }
@@ -745,8 +774,32 @@ internal static unsafe class HarvestAction
                 {
                     if (!ScanCropsAction.IsVisible(Confirmation))
                     {
-                        if (now - phaseSince > WindowTimeout)
-                            FailPlanting("the game didn't ask to confirm the seed and soil");
+                        if (now - phaseSince < ConfirmWait)
+                            return false;
+
+                        // No question yet: hand the items over like clicking them in the inventory, one per step.
+                        switch (plantStep)
+                        {
+                            case 0:
+                                LogAgent(agent, "planting (no confirmation; handing the soil over)");
+                                agent->InventoryContextEvent.HandleCallback(soilSlot!.Value.Slot, soilSlot.Value.Type, 0, 0);
+                                break;
+                            case 1:
+                                LogAgent(agent, "planting (handing the seed over)");
+                                agent->InventoryContextEvent.HandleCallback(seedSlot!.Value.Slot, seedSlot.Value.Type, 0, 0);
+                                break;
+                            case 2:
+                                LogAgent(agent, "planting (confirming again)");
+                                agent->ConfirmSeedAndSoilSelection();
+                                break;
+                            default:
+                                LogAgent(agent, "planting (gave up)");
+                                FailPlanting("the game didn't ask to confirm the seed and soil");
+                                return false;
+                        }
+
+                        ++plantStep;
+                        phaseSince = now - ConfirmWait + PlantStepWait; // next step after PlantStepWait
                         return false;
                     }
 
@@ -896,6 +949,9 @@ internal static unsafe class HarvestAction
 
         return null;
     }
+
+    private static AgentHousingPlant.SelectedItem AsSelected((InventoryType Type, uint Slot) slot, uint itemId)
+        => new() { InventoryType = slot.Type, InventorySlot = (ushort)slot.Slot, ItemId = itemId };
 
     /// <summary>The first main-inventory slot holding itemId (NQ or HQ), or null.</summary>
     private static (InventoryType Type, uint Slot)? FindInMainInventory(uint itemId)
