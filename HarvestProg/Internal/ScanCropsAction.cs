@@ -128,16 +128,27 @@ internal static unsafe class ScanCropsAction
             EnqueueRebuild(runner);
     }
 
+    /// <summary>Wards ("world/district/ward") whose navmesh was rebuilt since the plugin loaded.</summary>
+    private static readonly HashSet<string> RebuiltWards = new();
+
+    /// <summary>The ward the character is standing in, as "world/district/ward", or null outside a ward.</summary>
+    private static string? CurrentWardKey()
+        => Garden.TryGetCurrentWard(out var district, out var ward)
+            ? $"{Plugin.PlayerState.CurrentWorld.RowId}/{district.Name}/{ward + 1}"
+            : null;
+
     /// <summary>
     /// Rebuilds the ward's navmesh before walking anywhere, every time Scan crops is clicked. vNavmesh's saved
     /// mesh for a housing ward can be stale or missing the estates' fences and gates, which sends paths through
     /// fences or into the dead end by the placard; a fresh build from the game's collision data fixes that.
     /// The walk's own "rebuild if dead ends persist" is then skipped (a second rebuild won't help), unless this
     /// one couldn't be started.
+    /// Only once per ward per game session (RebuiltWards): later walks in the same ward reuse that build.
     /// </summary>
     private static void EnqueueRebuild(ActionRunner runner)
     {
         var started = DateTime.MinValue;
+        string? wardKey = null;
 
         runner.Enqueue("Rebuilding the navmesh", () =>
         {
@@ -145,6 +156,16 @@ internal static unsafe class ScanCropsAction
             if (started == DateTime.MinValue)
             {
                 started = now;
+
+                // Once per ward per game session: a ward rebuilt earlier this session already has a fresh navmesh.
+                wardKey = CurrentWardKey();
+                if (wardKey != null && RebuiltWards.Contains(wardKey))
+                {
+                    navmeshRebuilt = true;
+                    Plugin.Log.Information($"Navmesh for {wardKey} was already rebuilt this session; not rebuilding.");
+                    return true;
+                }
+
                 if (!NavmeshIpc.Rebuild())
                 {
                     Plugin.Log.Warning("Couldn't start a navmesh rebuild; walking with the current navmesh.");
@@ -166,6 +187,8 @@ internal static unsafe class ScanCropsAction
                 return false;
             }
 
+            if (wardKey != null)
+                RebuiltWards.Add(wardKey);
             Plugin.Log.Information("Scan crops: navmesh rebuilt.");
             return true;
         });

@@ -67,7 +67,8 @@ public class ConfigWindow : Window, IDisposable
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("vNavmesh's saved navmesh for a housing ward can be stale and send paths through fences.\n"
-                           + "On: Scan crops rebuilds it first (can take a minute).\n"
+                           + "On: rebuilds it before walking (can take a minute), once per ward per game session;\n"
+                           + "later walks in the same ward (another patch, house or run) reuse that build.\n"
                            + "Off (default): walks with the navmesh vNavmesh already has, and only rebuilds it\n"
                            + "as a last resort, after 2 dead ends or when no way is found.");
 
