@@ -114,6 +114,7 @@ internal static unsafe class HarvestAction
 
         runner.Enqueue("Finishing the harvest", () =>
         {
+            YesAlreadyIpc.RestoreGardening(); // switched off by Plugin.StartHarvest
             summary.Finish();
             Plugin.ChatGui.Print($"[HarvestProg] {summary.ChatLine()}");
             plugin.ShowHarvestSummary(summary);
@@ -227,10 +228,10 @@ internal static unsafe class HarvestAction
             {
                 if (byTeleport && config.StepForwardAfterTeleport > 0f)
                     EnqueueStepForward(runner, TimeSpan.FromSeconds(config.StepForwardAfterTeleport));
-                ScanCropsAction.BeginWalking(runner, config);
+                var houseVisit = ScanCropsAction.BeginWalking();
                 foreach (var patch in house.Patches.Where(p => p.IsFullyRegistered() && !PatchDone(p, summary)))
                 {
-                    ScanCropsAction.EnqueueWalk(runner, config, house, patch);
+                    ScanCropsAction.EnqueueWalk(runner, config, house, patch, houseVisit);
                     EnqueueTend(runner, config, house, patch, result, summary);
                 }
             });

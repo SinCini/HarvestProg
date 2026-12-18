@@ -73,7 +73,8 @@ internal static unsafe class ScanCropsAction
     // NPCs talk in. It has to be clicked on; it's only clicked while a scan is at a bed, never otherwise.
     private const string StatusDialogue = "Talk";
 
-    public static void Enqueue(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, int pass = 1)
+    public static void Enqueue(ActionRunner runner, Configuration config, CharacterEntry character, HouseEntry house, int pass = 1,
+                               HouseVisit? visit = null)
     {
         runner.Enqueue("Checking location", () =>
         {
@@ -85,12 +86,10 @@ internal static unsafe class ScanCropsAction
             return false;
         });
 
-        if (pass == 1 && config.RebuildNavmeshBeforeScan)
-            EnqueueRebuild(runner);
-
+        visit ??= new HouseVisit(); // the second pass keeps the first one's, so it doesn't rebuild again
         foreach (var patch in house.Patches.Where(p => p.AutoDetected && !p.IsFullyRegistered()))
         {
-            EnqueueWalk(runner, config, house, patch);
+            EnqueueWalk(runner, config, house, patch, visit);
             EnqueueBeds(runner, config, patch);
         }
 
@@ -107,7 +106,7 @@ internal static unsafe class ScanCropsAction
             if (pass < MaxPasses)
             {
                 // Queued behind this step, which is removed as soon as it returns true.
-                Enqueue(runner, config, character, house, pass + 1);
+                Enqueue(runner, config, character, house, pass + 1, visit);
                 return true;
             }
 
@@ -119,78 +118,20 @@ internal static unsafe class ScanCropsAction
     }
 
     /// <summary>
-    /// For other actions that walk to garden patches with EnqueueWalk (Start Harvest): call once per ward, before
-    /// the walks. Rebuilds the navmesh up front if the config window says so. (Each walk can also rebuild it once as
-    /// a last resort, when it finds no way to its patch.)
+    /// One visit to a house, shared by the walks to its garden patches: the navmesh is rebuilt once per visit,
+    /// by the first walk, once it's inside the estate (see EnqueueWalk).
     /// </summary>
-    internal static void BeginWalking(ActionRunner runner, Configuration config)
+    internal sealed class HouseVisit
     {
-        if (config.RebuildNavmeshBeforeScan)
-            EnqueueRebuild(runner);
+        public bool NavmeshRebuilt;
     }
-
-    /// <summary>Wards ("world/district/ward") whose navmesh was rebuilt since the plugin loaded.</summary>
-    private static readonly HashSet<string> RebuiltWards = new();
-
-    /// <summary>The ward the character is standing in, as "world/district/ward", or null outside a ward.</summary>
-    private static string? CurrentWardKey()
-        => Garden.TryGetCurrentWard(out var district, out var ward)
-            ? $"{Plugin.PlayerState.CurrentWorld.RowId}/{district.Name}/{ward + 1}"
-            : null;
 
     /// <summary>
-    /// Rebuilds the ward's navmesh before walking anywhere, every time Scan crops is clicked. vNavmesh's saved
-    /// mesh for a housing ward can be stale or missing the estates' fences and gates, which sends paths through
-    /// fences or into the dead end by the placard; a fresh build from the game's collision data fixes that.
-    /// Each walk can still rebuild once more as a last resort, if it finds no way to its patch.
-    /// Only once per ward per game session (RebuiltWards): later walks in the same ward reuse that build.
+    /// For other actions that walk to garden patches with EnqueueWalk (Start Harvest): call once per house, before
+    /// the walks, and pass the result to each of them.
     /// </summary>
-    private static void EnqueueRebuild(ActionRunner runner)
-    {
-        var started = DateTime.MinValue;
-        string? wardKey = null;
-
-        runner.Enqueue("Rebuilding the navmesh", () =>
-        {
-            var now = DateTime.UtcNow;
-            if (started == DateTime.MinValue)
-            {
-                started = now;
-
-                // Once per ward per game session: a ward rebuilt earlier this session already has a fresh navmesh.
-                wardKey = CurrentWardKey();
-                if (wardKey != null && RebuiltWards.Contains(wardKey))
-                {
-                    Plugin.Log.Information($"Navmesh for {wardKey} was already rebuilt this session; not rebuilding.");
-                    return true;
-                }
-
-                if (!NavmeshIpc.Rebuild())
-                {
-                    Plugin.Log.Warning("Couldn't start a navmesh rebuild; walking with the current navmesh.");
-                    return true;
-                }
-
-                Plugin.Log.Information("Scan crops: rebuilding the navmesh.");
-                return false;
-            }
-
-            if (now - started < RebuildMinWait || !NavmeshIpc.IsReady())
-            {
-                if (now - started > RebuildTimeout)
-                {
-                    runner.Abort("vNavmesh didn't finish rebuilding the navmesh.",
-                        "Open /vnav and check the build progress (or click Rebuild there), then click Scan crops again.");
-                }
-                return false;
-            }
-
-            if (wardKey != null)
-                RebuiltWards.Add(wardKey);
-            Plugin.Log.Information("Scan crops: navmesh rebuilt.");
-            return true;
-        });
-    }
+    internal static HouseVisit BeginWalking()
+        => new();
 
     /// <summary>True when logged in to character and standing outside in the house's ward. The main window hides the button otherwise.</summary>
     public static bool IsAtHouse(Configuration config, CharacterEntry character, HouseEntry house)
@@ -233,7 +174,7 @@ internal static unsafe class ScanCropsAction
     //                at all, every spot unreachable, or the walk timing out): the navmesh is probably stale, so have
     //                vNavmesh rebuild it, wait for that, and plan afresh. Once per garden patch; then it aborts.
     // The chosen route is kept for re-tries, so the character can't flip between sides of the fence.
-    internal static void EnqueueWalk(ActionRunner runner, Configuration config, HouseEntry house, GardenPatch patch)
+    internal static void EnqueueWalk(ActionRunner runner, Configuration config, HouseEntry house, GardenPatch patch, HouseVisit visit)
     {
         var plotIndex = house.Plot - 1;
 
@@ -438,6 +379,16 @@ internal static unsafe class ScanCropsAction
 
                 case WalkState.Plan:
                 {
+                    // Once per house visit, now that it's walked into the estate: rebuild the navmesh before planning
+                    // anything, so the way to the patches is planned on a fresh mesh (a stale one sends paths through
+                    // fences). Inside rather than before walking in, so the build is of where it stands now.
+                    if (plans == 0 && config.RebuildNavmeshInYard && !visit.NavmeshRebuilt)
+                    {
+                        visit.NavmeshRebuilt = true;
+                        if (TryRebuild($"In the estate of {house.DisplayName()}"))
+                            return false;
+                    }
+
                     if (++plans > MaxWalkTries)
                     {
                         if (TryRebuild($"no way to {patch.Name} found"))

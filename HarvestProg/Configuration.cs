@@ -20,7 +20,14 @@ public class Configuration : IPluginConfiguration
     /// (Named "...BeforeScan" rather than the earlier "RebuildNavmeshOnScan", whose saved "true" would otherwise
     /// override this default in existing config files.)
     /// </summary>
-    public bool RebuildNavmeshBeforeScan { get; set; } = false;
+    public bool RebuildNavmeshBeforeScan { get; set; } = false; // no longer used; replaced by RebuildNavmeshInYard
+
+    /// <summary>
+    /// Scan crops and Start Harvest rebuild vNavmesh's navmesh once per house visit, after walking into the estate
+    /// and before planning the way to the garden patches. On by default. (A new name, so the old setting's saved
+    /// "false" doesn't turn this off.)
+    /// </summary>
+    public bool RebuildNavmeshInYard { get; set; } = true;
 
     /// <summary>
     /// Start Harvest teleports to each house before walking to its garden patches, even when the character is

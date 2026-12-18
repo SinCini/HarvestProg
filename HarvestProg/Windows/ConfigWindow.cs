@@ -43,19 +43,19 @@ public class ConfigWindow : Window, IDisposable
     {
 
         ImGui.Separator();
-        ImGui.TextDisabled("Scan crops");
-        var rebuild = configuration.RebuildNavmeshBeforeScan;
-        if (ImGui.Checkbox("Rebuild the navmesh before walking", ref rebuild))
+        ImGui.TextDisabled("Walking (Scan crops and Start Harvest)");
+        var rebuild = configuration.RebuildNavmeshInYard;
+        if (ImGui.Checkbox("Rebuild the navmesh after walking into the yard", ref rebuild))
         {
-            configuration.RebuildNavmeshBeforeScan = rebuild;
+            configuration.RebuildNavmeshInYard = rebuild;
             configuration.Save();
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("vNavmesh's saved navmesh for a housing ward can be stale and send paths through fences.\n"
-                           + "On: rebuilds it before walking (can take a minute), once per ward per game session;\n"
-                           + "later walks in the same ward (another patch, house or run) reuse that build.\n"
-                           + "Off (default): walks with the navmesh vNavmesh already has, and only rebuilds it\n"
-                           + "as a last resort, after 2 dead ends or when no way is found.");
+                           + "On (default): at every house (Scan crops and Start Harvest), once the character has walked\n"
+                           + "into the estate, rebuilds the navmesh (can take a minute) before pathing to the garden patches.\n"
+                           + "Off: walks with the navmesh vNavmesh already has.\n"
+                           + "Either way, a walk that finds no way to its patch rebuilds it once more before giving up.");
 
         ImGui.Separator();
         ImGui.TextDisabled("Start Harvest");
