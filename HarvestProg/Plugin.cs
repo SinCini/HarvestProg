@@ -96,6 +96,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        // Unloaded mid-harvest: give YesAlready its seed / soil selection back.
+        YesAlreadyIpc.RestoreGardening();
+
         // Unregister all actions to not leak anything during disposal of plugin
         PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
@@ -155,6 +158,10 @@ public sealed class Plugin : IDalamudPlugin
 
         harvestSummary = new HarvestSummary();
         HarvestSummaryWindow.Summary = harvestSummary;
+
+        // YesAlready's seed / soil auto-select would fight the planting; off until the run is over
+        // (finished or aborted; it stays off while paused).
+        YesAlreadyIpc.SuspendGardening();
         HarvestAction.Enqueue(this, harvestSummary);
         Actions.ResumeWith = ResumeHarvest;
     }
@@ -213,6 +220,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OnActionsAborted()
     {
         StopHelperPlugins();
+        YesAlreadyIpc.RestoreGardening();
 
         // A Start Harvest run that was stopped still gets its recap, marked as stopped early.
         if (harvestSummary is { Finished: null } summary)
